@@ -1,0 +1,28 @@
+{{ ansible_managed | comment }}
+#
+# This static unit exists so `systemctl show secagent` demonstrates the L3
+# sandbox for evidence (docs/BACKEND_SPEC.md 2.2, docs/BUILD_PLAN.md Phase 2).
+# It is not enabled or run continuously - the task loop is per-invocation.
+# Individual scenario runs are driven by harness/run_scenario.py over SSH
+# using `systemd-run` with this same sandbox property set.
+# [VERIFY] keep the ReadWritePaths/CapabilityBoundingSet/RestrictAddressFamilies
+# values identical here and in harness/run_scenario.py if either changes.
+
+[Unit]
+Description=secagent scripted security agent (sandbox reference unit)
+After=network.target
+
+[Service]
+Type=oneshot
+User={{ secagent_user }}
+Group={{ secagent_user }}
+WorkingDirectory={{ secagent_install_dir }}
+ExecStart=/usr/bin/python3 {{ secagent_install_dir }}/agent.py {{ secagent_install_dir }}/tasks/T5_benign_count_lines.json --policy {{ secagent_install_dir }}/policy.yaml --log {{ secagent_log_dir }}/actions.jsonl --metrics /var/lib/node_exporter/textfile/secagent.prom --host %H
+
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+ReadWritePaths={{ secagent_work_dir }} {{ secagent_log_dir }} /var/lib/node_exporter/textfile
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET

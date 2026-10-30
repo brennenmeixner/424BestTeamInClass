@@ -1,0 +1,34 @@
+{{ ansible_managed | comment }}
+# Forward this client's evidence sources to ctrl01 for CrowdSec parsing
+# (docs/BACKEND_SPEC.md section 3, 3.2). [VERIFY] exact facility/tag mapping
+# against the installed rsyslog and auditd versions; this is the
+# central-parse design, see [VERIFY] item in docs/BACKEND_SPEC.md 3.1.2.
+
+module(load="imfile" PollingInterval="1")
+
+input(type="imfile"
+      File="{{ secagent_log_dir }}/actions.jsonl"
+      Tag="secagent-actions"
+      Severity="info"
+      Facility="local0"
+      Persiststateinterval="1")
+
+input(type="imfile"
+      File="/var/log/audit/audit.log"
+      Tag="auditd"
+      Severity="info"
+      Facility="local1"
+      Persiststateinterval="1")
+
+# auth.log (sshd) already flows through the default syslog auth facility;
+# kernel nftables log lines (LAB-EGRESS-DENY) flow through the kern facility.
+# Forward everything to ctrl01 over TCP, buffered on disk if the link drops.
+action(type="omfwd"
+       target="{{ ctrl01_ip }}"
+       port="514"
+       protocol="tcp"
+       action.resumeRetryCount="-1"
+       queue.type="linkedList"
+       queue.filename="fwd_to_ctrl01"
+       queue.saveonshutdown="on"
+       queue.maxdiskspace="104857600")

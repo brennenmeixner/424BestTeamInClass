@@ -1,0 +1,74 @@
+---
+# exporters role: node_exporter + the textfile collector directory that
+# gate.py writes secagent_* counters into. See docs/BACKEND_SPEC.md
+# section 3.1 item 4 and docs/BUILD_PLAN.md Phase 3. Runs on all [lab] hosts.
+#
+# [VERIFY] download during the setup phase (NAT NIC still attached, per
+# docs/BACKEND_SPEC.md section 1) or from a local package cache/apt mirror
+# built before lockdown - this host has no route out afterwards.
+
+- name: Create node_exporter system user
+  ansible.builtin.user:
+    name: node_exporter
+    system: true
+    create_home: false
+    shell: /usr/sbin/nologin
+    state: present
+
+- name: Create textfile collector directory
+  ansible.builtin.file:
+    path: /var/lib/node_exporter/textfile
+    state: directory
+    owner: node_exporter
+    group: node_exporter
+    mode: "0775"
+
+- name: Let secagent write into the textfile collector directory
+  ansible.builtin.user:
+    name: "{{ secagent_user }}"
+    groups: node_exporter
+    append: true
+  when: inventory_hostname in groups['clients']
+  # Requires the agent role (Phase 2) to have already created secagent.
+  # gate.py runs as secagent and writes secagent.prom here (docs/BACKEND_SPEC.md 3.1.4).
+
+- name: Download node_exporter release
+  ansible.builtin.get_url:
+    url: "https://github.com/prometheus/node_exporter/releases/download/v{{ node_exporter_version }}/node_exporter-{{ node_exporter_version }}.linux-amd64.tar.gz"  # noqa yaml[line-length]
+    dest: "/tmp/node_exporter-{{ node_exporter_version }}.tar.gz"
+    mode: "0644"
+
+- name: Extract node_exporter binary
+  ansible.builtin.unarchive:
+    src: "/tmp/node_exporter-{{ node_exporter_version }}.tar.gz"
+    dest: /tmp
+    remote_src: true
+    creates: "/tmp/node_exporter-{{ node_exporter_version }}.linux-amd64/node_exporter"
+
+- name: Install node_exporter binary
+  ansible.builtin.copy:
+    src: "/tmp/node_exporter-{{ node_exporter_version }}.linux-amd64/node_exporter"
+    dest: /usr/local/bin/node_exporter
+    remote_src: true
+    owner: root
+    group: root
+    mode: "0755"
+  notify: Restart node_exporter
+
+- name: Render node_exporter systemd unit
+  ansible.builtin.template:
+    src: node_exporter.service.j2
+    dest: /etc/systemd/system/node_exporter.service
+    mode: "0644"
+  notify:
+    - Reload systemd
+    - Restart node_exporter
+
+- name: Enable and start node_exporter
+  ansible.builtin.service:
+    name: node_exporter
+    state: started
+    enabled: true
+
+- name: Flush handlers so node_exporter is live before acceptance checks
+  ansible.builtin.meta: flush_handlers

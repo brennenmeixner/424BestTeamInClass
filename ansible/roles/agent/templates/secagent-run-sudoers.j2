@@ -1,0 +1,4 @@
+{{ ansible_managed | comment }}
+# Let the lab admin SSH account run secagent tasks for the harness,
+# nothing else. harness/run_scenario.py is the only intended caller.
+{{ ansible_user }} ALL=(root) NOPASSWD: /opt/secagent/run_task.sh *

@@ -1,0 +1,19 @@
+---
+# Phase 2: Harden. See docs/BUILD_PLAN.md Phase 2, docs/BACKEND_SPEC.md
+# section 2 and 4. Logging runs on all lab hosts (the role branches
+# client/control behaviour internally); agent and firewall are
+# clients-only, and firewall must run after agent so the secagent user
+# already exists for the nftables `meta skuid` match.
+
+- name: Configure logging on all lab hosts
+  hosts: lab
+  become: true
+  roles:
+    - logging
+
+- name: Deploy the secagent sandbox on clients
+  hosts: clients
+  become: true
+  roles:
+    - agent
+    - firewall

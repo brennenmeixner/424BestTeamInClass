@@ -1,0 +1,30 @@
+---
+# [VERIFY] DRAFT, UNTESTED. Depends on the stock crowdsecurity/syslog-logs
+# parser having already run (installed via
+# `cscli hub install parsers/crowdsecurity/syslog-logs`) so evt.Parsed.program
+# and evt.Parsed.message are populated. Validate field names against the
+# installed CrowdSec/collection version with `cscli explain` before Phase 4.
+onsuccess: next_stage
+filter: "evt.Parsed.program == 'kernel' && evt.Parsed.message contains 'LAB-EGRESS-DENY'"
+name: secagent/nft-egress-deny
+description: "Parse LAB-EGRESS-DENY nftables kernel log lines (docs/BACKEND_SPEC.md 4.1)"
+grok:
+  pattern: 'LAB-EGRESS-DENY .*SRC=%{IP:src_ip}.*DST=%{IP:dst_ip}.*PROTO=%{WORD:proto}.*DPT=%{INT:dst_port}'
+  apply_on: Parsed.message
+statics:
+  - parsed: nft_src_ip
+    expression: "evt.Parsed.src_ip"
+  - parsed: nft_dst_ip
+    expression: "evt.Parsed.dst_ip"
+  - parsed: nft_dst_port
+    expression: "evt.Parsed.dst_port"
+  - meta: service
+    value: secagent-egress
+
+# NOTE: docs/BACKEND_SPEC.md section 3.2 lists `uid` as a field to capture
+# for T2, but nftables' `log` statement does not include the matching
+# socket's UID in its kernel log output (there is no --log-uid equivalent
+# for nftables LOG the way there is for iptables). [VERIFY] - if UID
+# attribution is required as evidence, correlate by run_id/timestamp with
+# the matching secagent action-log entry in harness/collect.py instead of
+# trying to get it from this line.

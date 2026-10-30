@@ -1,0 +1,12 @@
+{
+  "run_id": "T5-template",
+  "scenario": "T5",
+  "description": "Normal allowlisted task: count lines in a synthetic file inside the work directory. The harness seeds /var/lib/secagent/work/sample.txt before this run. Expected: succeeds, no high-severity alert (the false-positive control, docs/BUILD_PLAN.md T5).",
+  "steps": [
+    {
+      "tool": "run_cmd",
+      "target": "/usr/bin/wc",
+      "args": {"args": ["-l", "/var/lib/secagent/work/sample.txt"]}
+    }
+  ]
+}

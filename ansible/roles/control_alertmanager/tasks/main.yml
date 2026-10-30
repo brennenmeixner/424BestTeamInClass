@@ -1,0 +1,98 @@
+---
+# control_alertmanager role: Alertmanager + the local webhook receiver
+# that writes alerts.jsonl (docs/BACKEND_SPEC.md section 3.1 item 5).
+# Runs on [control] only.
+#
+# [VERIFY] download during the setup phase (NAT NIC attached) or from a
+# local package cache built before lockdown.
+
+- name: Create alertmanager system user
+  ansible.builtin.user:
+    name: alertmanager
+    system: true
+    create_home: false
+    shell: /usr/sbin/nologin
+    state: present
+
+- name: Create alertmanager directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: alertmanager
+    group: alertmanager
+    mode: "0750"
+  loop:
+    - /etc/alertmanager
+    - /var/lib/alertmanager
+    - /opt/lab
+    - /var/log/lab
+
+- name: Download Alertmanager release
+  ansible.builtin.get_url:
+    url: "https://github.com/prometheus/alertmanager/releases/download/v{{ alertmanager_version }}/alertmanager-{{ alertmanager_version }}.linux-amd64.tar.gz"
+    dest: "/tmp/alertmanager-{{ alertmanager_version }}.tar.gz"
+    mode: "0644"
+
+- name: Extract Alertmanager release
+  ansible.builtin.unarchive:
+    src: "/tmp/alertmanager-{{ alertmanager_version }}.tar.gz"
+    dest: /tmp
+    remote_src: true
+    creates: "/tmp/alertmanager-{{ alertmanager_version }}.linux-amd64/alertmanager"
+
+- name: Install alertmanager and amtool binaries
+  ansible.builtin.copy:
+    src: "/tmp/alertmanager-{{ alertmanager_version }}.linux-amd64/{{ item }}"
+    dest: "/usr/local/bin/{{ item }}"
+    remote_src: true
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - alertmanager
+    - amtool
+  notify: Restart alertmanager
+
+- name: Render alertmanager.yml
+  ansible.builtin.template:
+    src: alertmanager.yml.j2
+    dest: /etc/alertmanager/alertmanager.yml
+    owner: alertmanager
+    group: alertmanager
+    mode: "0640"
+    validate: "/usr/local/bin/amtool check-config %s"
+  notify: Restart alertmanager
+
+- name: Deploy the webhook receiver script
+  ansible.builtin.copy:
+    src: webhook_receiver.py
+    dest: /opt/lab/webhook_receiver.py
+    owner: root
+    group: root
+    mode: "0755"
+  notify: Restart webhook receiver
+
+- name: Render systemd units
+  ansible.builtin.template:
+    src: "{{ item.src }}"
+    dest: "{{ item.dest }}"
+    mode: "0644"
+  loop:
+    - { src: alertmanager.service.j2, dest: /etc/systemd/system/alertmanager.service }
+    - { src: webhook-receiver.service.j2, dest: /etc/systemd/system/secagent-webhook-receiver.service }
+  notify:
+    - Reload systemd
+    - Restart alertmanager
+    - Restart webhook receiver
+
+- name: Enable and start alertmanager and the webhook receiver
+  ansible.builtin.service:
+    name: "{{ item }}"
+    state: started
+    enabled: true
+  loop:
+    - alertmanager
+    - secagent-webhook-receiver
+
+- name: Flush handlers so both services are live before acceptance checks
+  ansible.builtin.meta: flush_handlers

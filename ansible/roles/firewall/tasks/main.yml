@@ -1,0 +1,25 @@
+---
+# firewall role: nftables egress containment. See docs/BACKEND_SPEC.md
+# section 4.1 and docs/BUILD_PLAN.md Phase 2.
+#
+# Runs after the agent role (secagent user must already exist for the
+# meta skuid match to resolve).
+
+- name: Render lab nftables ruleset
+  ansible.builtin.template:
+    src: lab.nft.j2
+    dest: /etc/nftables.conf
+    mode: "0640"
+    owner: root
+    group: root
+    validate: "nft -c -f %s"
+  notify: Reload nftables
+
+- name: Enable and start nftables
+  ansible.builtin.service:
+    name: nftables
+    state: started
+    enabled: true
+
+- name: Flush handlers so the ruleset is live before acceptance checks
+  ansible.builtin.meta: flush_handlers

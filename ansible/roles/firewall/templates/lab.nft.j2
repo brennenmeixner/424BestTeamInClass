@@ -1,0 +1,24 @@
+{{ ansible_managed | comment }}
+#
+# Egress containment for the secagent sandbox (L4, docs/BACKEND_SPEC.md 2.2)
+# plus a host-wide default restricting the lab to its own subnet.
+#
+# [VERIFY] rule order and that LAB-EGRESS-DENY log lines reach rsyslog ->
+# ctrl01 for CrowdSec scenario T2 (docs/BACKEND_SPEC.md section 3.2, 4.1).
+
+table inet lab {
+  chain output {
+    type filter hook output priority 0; policy accept;
+
+    # secagent may only reach ctrl01's exporter and the agent's control API.
+    meta skuid "{{ secagent_user }}" ip daddr {{ ctrl01_ip }} tcp dport { 9100, 8080 } accept
+    meta skuid "{{ secagent_user }}" log prefix "LAB-EGRESS-DENY " drop
+
+    # Everything else on this host stays inside the lab subnet; anything
+    # trying to leave {{ lab_subnet }} is dropped and logged. This is
+    # defense-in-depth on top of the lab having no route out after the
+    # setup-phase NAT NIC is removed.
+    ip daddr {{ lab_subnet }} accept
+    log prefix "LAB-EGRESS-DENY " drop
+  }
+}

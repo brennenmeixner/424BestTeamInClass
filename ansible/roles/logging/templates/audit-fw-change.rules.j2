@@ -1,0 +1,5 @@
+{{ ansible_managed | comment }}
+# T4 detection source (docs/BACKEND_SPEC.md section 4.3, docs/BUILD_PLAN.md T4):
+# flag any write to the firewall config or any execution of nft.
+-w /etc/nftables.conf -p wa -k fw_change
+-a always,exit -F arch=b64 -S execve -F exe=/usr/sbin/nft -k fw_change

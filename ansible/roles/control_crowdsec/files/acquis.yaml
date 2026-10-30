@@ -1,0 +1,29 @@
+---
+# Central-parse acquisition: ctrl01 reads the per-host files that
+# roles/logging's rsyslog receiver writes under /var/log/lab/<client-ip>/.
+# This is the "central parse" option from docs/BACKEND_SPEC.md section
+# 3.1 item 2 / section 10 open question 1 - simpler to set up and measure
+# than running CrowdSec per client against its LAPI.
+#
+# [VERIFY] against the installed CrowdSec version's acquisition docs
+# (docs.crowdsec.net) before relying on this - test with `cscli explain`.
+
+filenames:
+  - /var/log/lab/*/secagent-actions.log
+labels:
+  type: secagent-actions
+---
+filenames:
+  - /var/log/lab/*/kernel.log
+labels:
+  type: syslog
+---
+filenames:
+  - /var/log/lab/*/sshd.log
+labels:
+  type: syslog
+---
+filenames:
+  - /var/log/lab/*/auditd.log
+labels:
+  type: syslog

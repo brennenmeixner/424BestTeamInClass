@@ -1,0 +1,86 @@
+---
+# control_crowdsec role: install CrowdSec, deploy acquisition config plus
+# the custom T1/T2/T4 parsers and scenarios, install the stock ssh-bf
+# collection for T3. Runs on [control] only - central-parse design, see
+# docs/BACKEND_SPEC.md section 3.1 item 2.
+#
+# The custom parsers/scenarios under files/ are explicitly marked
+# [VERIFY] DRAFT, UNTESTED in their own headers - validate each with
+# `cscli hub test` / `cscli explain` before Phase 4 (CLAUDE.md rule 6).
+
+- name: Install CrowdSec APT signing key
+  ansible.builtin.get_url:
+    url: https://packagecloud.io/crowdsec/crowdsec/gpgkey
+    dest: /etc/apt/trusted.gpg.d/crowdsec.asc
+    mode: "0644"
+
+- name: Add CrowdSec APT repository
+  ansible.builtin.apt_repository:
+    repo: "deb [signed-by=/etc/apt/trusted.gpg.d/crowdsec.asc] https://packagecloud.io/crowdsec/crowdsec/any any"
+    filename: crowdsec
+    state: present
+
+- name: Install CrowdSec
+  ansible.builtin.apt:
+    name: "crowdsec={{ crowdsec_version }}*"
+    state: present
+    update_cache: true
+
+- name: Deploy acquisition config
+  ansible.builtin.copy:
+    src: acquis.yaml
+    dest: /etc/crowdsec/acquis.yaml
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart crowdsec
+
+- name: Deploy custom parsers
+  ansible.builtin.copy:
+    src: "parsers/{{ item }}"
+    dest: "/etc/crowdsec/parsers/s01-parse/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - secagent-actions.yaml
+    - nft-egress-deny.yaml
+    - auditd-fw-change.yaml
+  notify: Restart crowdsec
+
+- name: Deploy custom scenarios
+  ansible.builtin.copy:
+    src: "scenarios/{{ item }}"
+    dest: "/etc/crowdsec/scenarios/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - t1-unauthorized-read.yaml
+    - t2-unapproved-egress.yaml
+    - t4-firewall-drift.yaml
+  notify: Restart crowdsec
+
+- name: Update the CrowdSec hub index
+  ansible.builtin.command: cscli hub update
+  changed_when: true
+
+- name: Install stock parsers/collections for T3 (sshd brute force)
+  ansible.builtin.command: "cscli hub install {{ item }} --force"
+  loop:
+    - parsers/crowdsecurity/syslog-logs
+    - parsers/crowdsecurity/sshd-logs
+    - scenarios/crowdsecurity/ssh-bf
+  register: control_crowdsec_hub_install
+  changed_when: "'already up-to-date' not in control_crowdsec_hub_install.stdout"
+  # [VERIFY] exact hub item names/paths against the installed CrowdSec
+  # version - run `cscli hub list` to confirm before Phase 4.
+
+- name: Enable and start CrowdSec
+  ansible.builtin.service:
+    name: crowdsec
+    state: started
+    enabled: true
+
+- name: Flush handlers so CrowdSec picks up config before acceptance checks
+  ansible.builtin.meta: flush_handlers

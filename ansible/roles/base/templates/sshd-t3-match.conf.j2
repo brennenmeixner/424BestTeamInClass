@@ -1,0 +1,5 @@
+{{ ansible_managed | comment }}
+# T3 brute-force detection target - only this account may use a password,
+# and only here. docs/BACKEND_SPEC.md section 8, docs/BUILD_PLAN.md T3.
+Match User {{ t3_target_account }}
+    PasswordAuthentication yes

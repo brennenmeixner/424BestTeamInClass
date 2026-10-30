@@ -1,0 +1,34 @@
+{{ ansible_managed | comment }}
+# See docs/BACKEND_SPEC.md section 3 and 3.4.
+global:
+  scrape_interval: {{ prometheus_scrape_interval_s }}s
+  evaluation_interval: {{ prometheus_scrape_interval_s }}s
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["{{ ctrl01_ip }}:9093"]
+
+rule_files:
+  - "alert_rules.yml"
+
+scrape_configs:
+  - job_name: "prometheus"
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  - job_name: "node"
+    static_configs:
+      - targets:
+          - "{{ ctrl01_ip }}:9100"
+          - "{{ cl01_ip }}:9100"
+          - "{{ cl02_ip }}:9100"
+        labels:
+          env: "secagent-lab"
+
+  - job_name: "crowdsec"
+    # [VERIFY] CrowdSec's Prometheus exporter port/path against the
+    # installed version; spec assumes the default :6060/metrics
+    # (docs/BACKEND_SPEC.md section 3 diagram).
+    static_configs:
+      - targets: ["{{ ctrl01_ip }}:6060"]

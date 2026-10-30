@@ -1,0 +1,19 @@
+---
+# Phase 3: Instrument. See docs/BUILD_PLAN.md Phase 3, docs/BACKEND_SPEC.md
+# section 3. node_exporter runs everywhere; the monitoring/detection stack
+# is control-node only (central-parse design).
+
+- name: Install node_exporter on all lab hosts
+  hosts: lab
+  become: true
+  roles:
+    - exporters
+
+- name: Instrument the control node
+  hosts: control
+  become: true
+  roles:
+    - control_prometheus
+    - control_grafana
+    - control_crowdsec
+    - control_alertmanager

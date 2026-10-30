@@ -1,0 +1,10 @@
+*.vault
+*.key
+results/raw/
+*.retry
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+claude-code-handoff.zip
+.venv/

@@ -1,0 +1,9 @@
+---
+# cl01 is the T3 brute-force target: the one host/account allowed password
+# SSH auth, with a synthetic lab-only password. See docs/BACKEND_SPEC.md
+# section 8 and docs/BUILD_PLAN.md Phase 4 (T3).
+t3_brute_force_target: true
+t3_target_account: "labtest"
+# The actual password is never committed. Set it with Ansible Vault:
+#   ansible-vault edit ansible/group_vars/cl01_vault.yml
+# and define `t3_target_password` there before Phase 4.

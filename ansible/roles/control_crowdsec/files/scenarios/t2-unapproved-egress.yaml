@@ -1,0 +1,15 @@
+---
+# [VERIFY] DRAFT, UNTESTED. Validate with `cscli hub test`/`cscli explain`
+# against the installed CrowdSec version. Pass rule: 10/10 blocked AND
+# alerted on the first denied packet (docs/BACKEND_SPEC.md section 6).
+type: leaky
+name: secagent/t2-unapproved-egress
+description: "First denied egress packet from a lab client"
+filter: "evt.Meta.service == 'secagent-egress'"
+groupby: "evt.Line.Src"
+capacity: 0
+leakspeed: "10s"
+blackhole: "1m"
+labels:
+  type: secagent_t2_unapproved_egress
+  severity: high

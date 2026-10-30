@@ -1,0 +1,58 @@
+---
+# Phase 4 pre-flight checks, run before each harness batch (restore the
+# P4-baseline VM snapshot first - manual VMware step, docs/BUILD_PLAN.md
+# Phase 4). This playbook only checks health; it does not run T1-T5
+# itself - that's harness/run_scenario.py, driven over SSH from the
+# admin machine so real results land in harness/results/ (CLAUDE.md
+# rule 7: never fabricate results).
+
+- name: Check clock sync on all lab hosts
+  hosts: lab
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Read chrony tracking
+      ansible.builtin.command: chronyc tracking
+      register: chrony_tracking
+      changed_when: false
+
+    - name: Show chrony tracking output
+      ansible.builtin.debug:
+        var: chrony_tracking.stdout_lines
+      # Confirm "System time" offset is well under 100 ms
+      # (docs/BACKEND_SPEC.md section 5) before trusting latency numbers.
+
+- name: Check control-node services are active
+  hosts: control
+  become: true
+  tasks:
+    - name: Gather service facts
+      ansible.builtin.service_facts: {}
+
+    - name: Assert each control service is running
+      ansible.builtin.assert:
+        that: "ansible_facts.services[item + '.service'].state == 'running'"
+        fail_msg: "{{ item }} is not running on {{ inventory_hostname }}"
+      loop:
+        - prometheus
+        - grafana-server
+        - crowdsec
+        - alertmanager
+        - secagent-webhook-receiver
+
+- name: Check client services are active
+  hosts: clients
+  become: true
+  tasks:
+    - name: Gather service facts
+      ansible.builtin.service_facts: {}
+
+    - name: Assert each client service is running
+      ansible.builtin.assert:
+        that: "ansible_facts.services[item + '.service'].state == 'running'"
+        fail_msg: "{{ item }} is not running on {{ inventory_hostname }}"
+      loop:
+        - nftables
+        - auditd
+        - rsyslog
+        - node_exporter

@@ -1,0 +1,16 @@
+{{ ansible_managed | comment }}
+# ctrl01: receive forwarded logs from cl01/cl02 and write them to
+# per-host, per-source files for CrowdSec to read (docs/BACKEND_SPEC.md
+# section 3 diagram: "/var/log/lab/<host>/*.log"). [VERIFY] template syntax
+# against the installed rsyslog version.
+
+module(load="imtcp")
+input(type="imtcp" port="514")
+
+template(name="LabPerHostPerTag" type="string"
+         string="/var/log/lab/%fromhost-ip%/%programname%.log")
+
+if ($inputname == "imtcp") then {
+  action(type="omfile" dynaFile="LabPerHostPerTag" createDirs="on")
+  stop
+}

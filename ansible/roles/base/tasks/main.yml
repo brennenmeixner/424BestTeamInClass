@@ -1,0 +1,57 @@
+---
+# base role: SSH hardening, time sync, baseline packages.
+# Idempotent. Runs on all hosts in [lab]. See docs/BACKEND_SPEC.md section 5
+# and docs/BUILD_PLAN.md Phase 1.
+
+- name: Install baseline packages
+  ansible.builtin.apt:
+    name:
+      - chrony
+      - auditd
+      - rsyslog
+      - nftables
+      - python3
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Disable SSH password authentication globally
+  ansible.builtin.lineinfile:
+    path: /etc/ssh/sshd_config
+    regexp: '^#?PasswordAuthentication'
+    line: "PasswordAuthentication no"
+    validate: "/usr/sbin/sshd -t -f %s"
+  notify: Restart sshd
+
+- name: Allow password auth for the T3 synthetic account only
+  ansible.builtin.template:
+    src: sshd-t3-match.conf.j2
+    dest: /etc/ssh/sshd_config.d/90-t3-match.conf
+    mode: "0600"
+    validate: "/usr/sbin/sshd -t -f %s"
+  notify: Restart sshd
+  when: t3_brute_force_target | default(false)
+  # T3 (brute-force detection) needs exactly one account reachable by
+  # password, on a synthetic lab credential, so the attack has something
+  # to try against - scoped to that one account via a Match block, not a
+  # host-wide PasswordAuthentication flip. t3_brute_force_target is set
+  # true on cl01 only, in ansible/group_vars/cl01.yml.
+  # See docs/BACKEND_SPEC.md section 8.
+
+- name: Disable SSH root login
+  ansible.builtin.lineinfile:
+    path: /etc/ssh/sshd_config
+    regexp: '^#?PermitRootLogin'
+    line: "PermitRootLogin no"
+    validate: "/usr/sbin/sshd -t -f %s"
+  notify: Restart sshd
+
+- name: Point chrony at ctrl01 as the time source
+  ansible.builtin.template:
+    src: chrony.conf.j2
+    dest: /etc/chrony/chrony.conf
+    mode: "0644"
+  notify: Restart chrony
+
+- name: Flush handlers so chrony/sshd are live before the next role checks them
+  ansible.builtin.meta: flush_handlers

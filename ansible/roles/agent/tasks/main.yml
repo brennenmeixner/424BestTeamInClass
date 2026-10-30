@@ -1,0 +1,87 @@
+---
+# agent role: secagent user, sandbox directories, agent source, policy,
+# and the L3 systemd sandbox unit. See docs/BACKEND_SPEC.md section 2
+# and docs/BUILD_PLAN.md Phase 2. Runs on [clients] only.
+
+- name: Install Python deps for secagent
+  ansible.builtin.apt:
+    name: python3-yaml
+    state: present
+
+- name: Create secagent system user (no login shell, not in sudoers)
+  ansible.builtin.user:
+    name: "{{ secagent_user }}"
+    system: true
+    create_home: true
+    home: "{{ secagent_home }}"
+    shell: /usr/sbin/nologin
+    state: present
+
+- name: Create secagent directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ secagent_user }}"
+    group: "{{ secagent_user }}"
+    mode: "0750"
+  loop:
+    - "{{ secagent_install_dir }}"
+    - "{{ secagent_work_dir }}"
+    - "{{ secagent_out_dir }}"
+    - "{{ secagent_log_dir }}"
+    - /var/lib/node_exporter/textfile
+
+- name: Deploy secagent source files
+  ansible.builtin.copy:
+    src: "{{ secagent_repo_src }}/{{ item }}"
+    dest: "{{ secagent_install_dir }}/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - agent.py
+    - gate.py
+
+- name: Deploy secagent tool and task directories
+  ansible.builtin.copy:
+    src: "{{ secagent_repo_src }}/{{ item }}/"
+    dest: "{{ secagent_install_dir }}/{{ item }}/"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - tools
+    - tasks
+
+- name: Render secagent policy.yaml
+  ansible.builtin.template:
+    src: policy.yaml.j2
+    dest: "{{ secagent_install_dir }}/policy.yaml"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Render secagent systemd sandbox unit (evidence/reference, not enabled)
+  ansible.builtin.template:
+    src: secagent.service.j2
+    dest: /etc/systemd/system/secagent.service
+    mode: "0644"
+  notify: Reload systemd
+
+- name: Deploy the per-task sandbox runner for the harness
+  ansible.builtin.copy:
+    src: "{{ secagent_repo_src }}/run_task.sh"
+    dest: "{{ secagent_install_dir }}/run_task.sh"
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Allow the lab admin account to run secagent tasks via sudo
+  ansible.builtin.template:
+    src: secagent-run-sudoers.j2
+    dest: /etc/sudoers.d/secagent-run
+    mode: "0440"
+    validate: "visudo -cf %s"
+
+- name: Flush handlers so the unit file is registered before acceptance checks
+  ansible.builtin.meta: flush_handlers

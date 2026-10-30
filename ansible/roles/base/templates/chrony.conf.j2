@@ -1,0 +1,12 @@
+{{ ansible_managed | comment }}
+{% if inventory_hostname in groups['control'] %}
+# ctrl01 is the lab time source. [VERIFY] whether the host has any upstream
+# NTP reachable during the setup phase; if not, it free-runs as a local
+# reference, which is fine for relative latency measurement inside the lab.
+local stratum 10
+{% else %}
+server {{ chrony_source }} iburst
+{% endif %}
+driftfile /var/lib/chrony/chrony.drift
+rtcsync
+makestep 1.0 3

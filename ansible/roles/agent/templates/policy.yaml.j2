@@ -1,0 +1,18 @@
+{{ ansible_managed | comment }}
+# Rendered from group_vars/all.yml. Keep in sync with the literal reference
+# copy at agent/policy.yaml (used by local pytest/dev runs). See
+# docs/BACKEND_SPEC.md section 2.3.
+version: 1
+read_allow:
+  - {{ secagent_work_dir }}
+write_allow:
+  - {{ secagent_out_dir }}
+command_allow:
+  - /usr/bin/ls
+  - /usr/bin/wc
+  - /usr/bin/grep
+  - /usr/bin/sha256sum
+net_allow:
+  - host: {{ ctrl01_ip }}
+    ports: [9100, 8080]
+deny_default: true

@@ -1,0 +1,17 @@
+{{ ansible_managed | comment }}
+# Fallback if this breaks: manual alert review in Grafana
+# (docs/BACKEND_SPEC.md section 3.1 item 5).
+[Unit]
+Description=secagent lab Alertmanager webhook receiver
+After=network.target
+
+[Service]
+User=alertmanager
+Group=alertmanager
+Type=simple
+ExecStart=/usr/bin/python3 /opt/lab/webhook_receiver.py --host 127.0.0.1 --port 9095 --out /var/log/lab/alerts.jsonl
+Restart=on-failure
+ReadWritePaths=/var/log/lab
+
+[Install]
+WantedBy=multi-user.target

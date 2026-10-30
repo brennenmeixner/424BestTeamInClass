@@ -1,0 +1,32 @@
+---
+# Pinned versions and shared settings. See docs/BACKEND_SPEC.md.
+lab_subnet: "10.42.0.0/24"
+ctrl01_ip: "10.42.0.10"
+cl01_ip: "10.42.0.21"
+cl02_ip: "10.42.0.22"
+
+# Package / release pins [VERIFY against what the setup-phase NAT NIC can actually fetch]
+node_exporter_version: "1.11.1"
+prometheus_version: "3.11.3"
+grafana_version: "11.2.0"
+crowdsec_version: "1.6.3"
+alertmanager_version: "0.27.0"
+
+secagent_user: "secagent"
+secagent_home: "/var/lib/secagent"
+secagent_work_dir: "/var/lib/secagent/work"
+secagent_out_dir: "/var/lib/secagent/work/out"
+secagent_log_dir: "/var/log/secagent"
+secagent_install_dir: "/opt/secagent"
+
+prometheus_scrape_interval_s: 5
+prometheus_retention_days: 7
+alert_latency_target_s: 10
+detection_rate_target_pct: 90
+
+chrony_source: "{{ ctrl01_ip }}"
+
+# Repo-relative path to the agent source (agent.py, gate.py, tools/, tasks/)
+# so roles can deploy it without duplicating it under ansible/roles/agent.
+secagent_repo_src: "{{ playbook_dir }}/../../agent"
+dashboards_repo_src: "{{ playbook_dir }}/../../dashboards"

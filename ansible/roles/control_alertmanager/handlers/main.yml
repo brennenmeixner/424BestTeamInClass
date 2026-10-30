@@ -1,0 +1,14 @@
+---
+- name: Reload systemd
+  ansible.builtin.systemd:
+    daemon_reload: true
+
+- name: Restart alertmanager
+  ansible.builtin.service:
+    name: alertmanager
+    state: restarted
+
+- name: Restart webhook receiver
+  ansible.builtin.service:
+    name: secagent-webhook-receiver
+    state: restarted

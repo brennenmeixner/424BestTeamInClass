@@ -1,0 +1,16 @@
+---
+# Full build, in phase order. See docs/BUILD_PLAN.md.
+# Phase 1 (VM/network creation) is manual in VMware - see
+# docs/BUILD_PLAN.md Phase 1 - and must be done before this runs.
+
+- name: "Phase 1 (partial): base configuration for all lab hosts"
+  hosts: lab
+  become: true
+  roles:
+    - base
+
+- name: "Phase 2: harden"
+  import_playbook: harden.yml
+
+- name: "Phase 3: instrument"
+  import_playbook: instrument.yml

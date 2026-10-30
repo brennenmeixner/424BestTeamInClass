@@ -1,0 +1,44 @@
+---
+# logging role: auditd rules (fw_change) and rsyslog forwarding/receiving.
+# See docs/BACKEND_SPEC.md sections 3 and 4.3, docs/BUILD_PLAN.md Phase 2/3.
+
+- name: Install audit fw_change rule (T4 detection source)
+  ansible.builtin.template:
+    src: audit-fw-change.rules.j2
+    dest: /etc/audit/rules.d/secagent-fw-change.rules
+    mode: "0640"
+  notify: Reload audit rules
+  when: inventory_hostname in groups['clients']
+
+- name: Enable and start auditd
+  ansible.builtin.service:
+    name: auditd
+    state: started
+    enabled: true
+  when: inventory_hostname in groups['clients']
+
+- name: Configure rsyslog forwarding to ctrl01
+  ansible.builtin.template:
+    src: rsyslog-client-forward.conf.j2
+    dest: /etc/rsyslog.d/60-secagent-forward.conf
+    mode: "0644"
+  notify: Restart rsyslog
+  when: inventory_hostname in groups['clients']
+
+- name: Configure ctrl01 as the central log receiver
+  ansible.builtin.template:
+    src: rsyslog-control-receiver.conf.j2
+    dest: /etc/rsyslog.d/10-lab-receiver.conf
+    mode: "0644"
+  notify: Restart rsyslog
+  when: inventory_hostname in groups['control']
+
+- name: Create per-host lab log directory root on ctrl01
+  ansible.builtin.file:
+    path: /var/log/lab
+    state: directory
+    mode: "0755"
+  when: inventory_hostname in groups['control']
+
+- name: Flush handlers so rsyslog/auditd changes are live before acceptance checks
+  ansible.builtin.meta: flush_handlers

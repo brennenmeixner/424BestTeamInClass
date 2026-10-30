@@ -1,0 +1,54 @@
+# Metrics-based alerts only. Event-based detections (T1/T2/T3/T4) stay in
+# CrowdSec. See docs/BACKEND_SPEC.md section 3.3.
+groups:
+  - name: secagent-lab
+    rules:
+      - alert: ClientDown
+        expr: up{job="node"} == 0
+        for: 30s
+        labels:
+          severity: high
+        annotations:
+          summary: "{{ $labels.instance }} is not reporting to Prometheus"
+
+      - alert: AgentDenialsRising
+        expr: rate(secagent_denials_total[1m]) > 0
+        for: 0m
+        labels:
+          severity: medium
+        annotations:
+          summary: "secagent on {{ $labels.instance }} is logging policy denials"
+
+      - alert: HostCPUSaturated
+        expr: 100 - (avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[1m])) * 100) > 90
+        for: 1m
+        labels:
+          severity: medium
+        annotations:
+          summary: "{{ $labels.instance }} CPU above 90% for 1m"
+
+      - alert: HostMemorySaturated
+        expr: (1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100 > 90
+        for: 1m
+        labels:
+          severity: medium
+        annotations:
+          summary: "{{ $labels.instance }} memory above 90% for 1m"
+
+  - name: crowdsec-detections
+    rules:
+      - alert: CrowdSecBucketOverflow
+        # [VERIFY] exact metric name/labels - CrowdSec does not natively
+        # push to Alertmanager, so this Prometheus rule is the actual
+        # bridge from a T1/T2/T3/T4 scenario firing (cscli alerts list)
+        # to Alertmanager -> the webhook receiver -> alerts.jsonl
+        # (docs/BACKEND_SPEC.md section 3 diagram, section 3.1 item 3).
+        # Run `curl http://localhost:6060/metrics | grep cs_` on ctrl01
+        # after Phase 3's CrowdSec install and correct this expression -
+        # do not trust the metric name below without checking.
+        expr: increase(cs_bucket_overflowed_total[1m]) > 0
+        for: 0m
+        labels:
+          severity: high
+        annotations:
+          summary: "CrowdSec scenario {{ $labels.name }} fired"

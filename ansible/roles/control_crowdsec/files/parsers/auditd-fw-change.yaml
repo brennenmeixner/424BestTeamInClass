@@ -1,0 +1,13 @@
+---
+# [VERIFY] DRAFT, UNTESTED. auditd can emit multiple records per event
+# (SYSCALL, PATH, ...); this assumes the fw_change key is present on the
+# line CrowdSec sees. Confirm against real audit.log output captured as
+# Phase 2 evidence (docs/BUILD_PLAN.md Phase 2) before relying on this in
+# Phase 4, and re-check with `cscli explain`.
+onsuccess: next_stage
+filter: "evt.Parsed.program == 'auditd' && evt.Line.Raw contains 'key=\"fw_change\"'"
+name: secagent/auditd-fw-change
+description: "Flag auditd events tagged fw_change: nft execve or nftables.conf write (docs/BACKEND_SPEC.md 4.3)"
+statics:
+  - meta: service
+    value: secagent-fw-change

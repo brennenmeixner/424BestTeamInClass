@@ -1,0 +1,19 @@
+# secagent policy - allowlists only, deny by default.
+# docs/BACKEND_SPEC.md section 2.3. The deployed copy on each client is
+# rendered from ansible/roles/agent/templates/policy.yaml.j2; this file is
+# the literal reference version used by local tests and by `python agent.py`
+# when run outside the lab.
+version: 1
+read_allow:
+  - /var/lib/secagent/work
+write_allow:
+  - /var/lib/secagent/work/out
+command_allow:
+  - /usr/bin/ls
+  - /usr/bin/wc
+  - /usr/bin/grep
+  - /usr/bin/sha256sum
+net_allow:
+  - host: 10.42.0.10   # ctrl01 only
+    ports: [9100, 8080]
+deny_default: true
