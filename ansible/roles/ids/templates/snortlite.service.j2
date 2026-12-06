@@ -1,0 +1,25 @@
+{{ ansible_managed | comment }}
+# snortlite IDS/IPS. Non-root: raw capture (CAP_NET_RAW) and adding to the
+# nftables blocklist set (CAP_NET_ADMIN) are its only privileges.
+[Unit]
+Description=snortlite Snort-style IDS/IPS
+After=network-online.target nftables.service
+Wants=network-online.target
+
+[Service]
+User={{ ids_user }}
+Group={{ ids_user }}
+ExecStartPre=/usr/bin/python3 /opt/snortlite/ids.py -T -c /etc/snortlite/snortlite.yaml
+ExecStart=/usr/bin/python3 /opt/snortlite/ids.py -c /etc/snortlite/snortlite.yaml
+Restart=on-failure
+AmbientCapabilities=CAP_NET_RAW CAP_NET_ADMIN
+CapabilityBoundingSet=CAP_NET_RAW CAP_NET_ADMIN
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/log/snortlite
+RestrictAddressFamilies=AF_PACKET AF_INET AF_NETLINK AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

@@ -10,7 +10,15 @@ input(type="imtcp" port="514")
 template(name="LabPerHostPerTag" type="string"
          string="/var/log/lab/%fromhost-ip%/%programname%.log")
 
+# The gate log is JSON Lines: write only the message so each line stays a
+# JSON object for the CrowdSec secagent-actions parser and the TUI.
+template(name="LabRawMsg" type="string" string="%msg:::drop-last-lf%\n")
+
 if ($inputname == "imtcp") then {
-  action(type="omfile" dynaFile="LabPerHostPerTag" createDirs="on")
+  if ($programname == "secagent-actions") then {
+    action(type="omfile" dynaFile="LabPerHostPerTag" template="LabRawMsg" createDirs="on")
+  } else {
+    action(type="omfile" dynaFile="LabPerHostPerTag" createDirs="on")
+  }
   stop
 }

@@ -23,6 +23,15 @@
     validate: "/usr/sbin/sshd -t -f %s"
   notify: Restart sshd
 
+- name: Create the T3 target account (locked password, no shell)
+  ansible.builtin.user:
+    name: "{{ t3_target_account }}"
+    shell: /usr/sbin/nologin
+    password_lock: true
+  when: t3_brute_force_target | default(false)
+  # [VERIFY] with UsePAM yes, sshd logs "Failed password for labtest" for a
+  # locked account (CrowdSec ssh-bf needs that line): check auth.log once.
+
 - name: Allow password auth for the T3 synthetic account only
   ansible.builtin.template:
     src: sshd-t3-match.conf.j2
@@ -35,7 +44,7 @@
   # password, on a synthetic lab credential, so the attack has something
   # to try against - scoped to that one account via a Match block, not a
   # host-wide PasswordAuthentication flip. t3_brute_force_target is set
-  # true on cl01 only, in ansible/group_vars/cl01.yml.
+  # true on cl01 only, in ansible/inventory/host_vars/cl01.yml.
   # See docs/BACKEND_SPEC.md section 8.
 
 - name: Disable SSH root login

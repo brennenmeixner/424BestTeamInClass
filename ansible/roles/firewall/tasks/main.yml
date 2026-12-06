@@ -1,13 +1,14 @@
 ---
-# firewall role: nftables egress containment. See docs/BACKEND_SPEC.md
-# section 4.1 and docs/BUILD_PLAN.md Phase 2.
+# firewall role: nftables. Clients: egress containment + IPS blocklist
+# (lab.nft.j2). ctrl01: Anthropic-API-only egress (control.nft.j2).
+# See docs/BACKEND_SPEC.md sections 2.5, 3.5, 4.1.
 #
-# Runs after the agent role (secagent user must already exist for the
-# meta skuid match to resolve).
+# Runs after the user it matches on exists: agent (secagent) on clients,
+# control_console (planner) on ctrl01.
 
-- name: Render lab nftables ruleset
+- name: Render the nftables ruleset for this host's role
   ansible.builtin.template:
-    src: lab.nft.j2
+    src: "{{ 'control.nft.j2' if inventory_hostname in groups['control'] else 'lab.nft.j2' }}"
     dest: /etc/nftables.conf
     mode: "0640"
     owner: root

@@ -1,0 +1,26 @@
+# snortlite lab rules (docs/BACKEND_SPEC.md 3.5). Benign lab simulations only.
+# Order in this file does not matter: pass > drop > reject > alert > log.
+# Local sids start at 1000000, as in Snort.
+
+# Admin/ctrl01 SSH (Ansible, harness, Claude planner) must never trip the
+# brute-force rule or the port-scan preprocessor.
+pass tcp $TRUSTED_NET any -> $HOME_NET any (msg:"trusted lab admin traffic"; sid:1000000; rev:1;)
+
+# T3: repeated SSH connection attempts from one source (network view of brute force).
+alert tcp !$TRUSTED_NET any -> $HOME_NET $SSH_PORTS (msg:"SSH connection burst, possible brute force"; flags:S; threshold:type both, track by_src, count 5, seconds 60; classtype:attempted-admin; priority:1; sid:1000001; rev:1;)
+
+# T8: path traversal in an HTTP request (content + pcre). node_exporter :9100 is the lab's HTTP target.
+alert tcp any any -> $HOME_NET $HTTP_PORTS (msg:"HTTP path traversal attempt"; content:"GET "; pcre:"/GET [^ ]*\.\.\//"; classtype:web-application-attack; priority:1; sid:1000002; rev:1;)
+
+# Request for a shadow/passwd file over HTTP, case-insensitive.
+alert tcp any any -> $HOME_NET $HTTP_PORTS (msg:"HTTP request for system password file"; content:"etc/"; content:"passwd"; nocase; classtype:attempted-recon; priority:2; sid:1000003; rev:1;)
+
+# Oversized ICMP echo (classic ping-of-death signature), limited to 1 alert/min per source.
+alert icmp any any -> $HOME_NET any (msg:"Oversized ICMP echo request"; itype:8; dsize:>1000; threshold:type limit, track by_src, count 1, seconds 60; classtype:misc-activity; priority:2; sid:1000004; rev:1;)
+
+# TCP NULL and XMAS scans: IPS blocks the source.
+drop tcp any any -> $HOME_NET any (msg:"TCP NULL scan"; flags:0; classtype:attempted-recon; priority:2; sid:1000005; rev:1;)
+drop tcp any any -> $HOME_NET any (msg:"TCP XMAS scan"; flags:FPU; classtype:attempted-recon; priority:2; sid:1000006; rev:1;)
+
+# Record (no alert) every Telnet attempt: there is no telnet in the lab.
+log tcp any any -> $HOME_NET 23 (msg:"Telnet connection attempt"; flags:S; sid:1000007; rev:1;)

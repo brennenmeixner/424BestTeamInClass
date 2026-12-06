@@ -1,0 +1,93 @@
+---
+# ids role: snortlite, the Snort-style IDS/IPS (docs/BACKEND_SPEC.md 3.5).
+# Runs on [clients] after firewall (the blocklist set must exist).
+
+- name: Install snortlite runtime deps
+  ansible.builtin.apt:
+    name: python3-yaml
+    state: present
+
+- name: Create the snortlite system user
+  ansible.builtin.user:
+    name: "{{ ids_user }}"
+    system: true
+    create_home: false
+    shell: /usr/sbin/nologin
+    state: present
+
+- name: Read the snortlite uid for the audit rule
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ ids_user }}"
+
+- name: Create snortlite directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner }}"
+    group: "{{ item.owner }}"
+    mode: "0750"
+  loop:
+    - { path: /opt/snortlite, owner: root }
+    - { path: /etc/snortlite, owner: root }
+    - { path: /var/log/snortlite, owner: "{{ ids_user }}" }
+
+- name: Deploy snortlite code
+  ansible.builtin.copy:
+    src: "{{ ids_repo_src }}/{{ item }}"
+    dest: "/opt/snortlite/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: [ids.py, rules.py]
+  notify: Restart snortlite
+
+- name: Deploy the lab rules
+  ansible.builtin.copy:
+    src: "{{ ids_repo_src }}/local.rules"
+    dest: /etc/snortlite/local.rules
+    owner: root
+    group: "{{ ids_user }}"
+    mode: "0640"
+  notify: Restart snortlite
+
+- name: Render snortlite.yaml
+  ansible.builtin.template:
+    src: snortlite.yaml.j2
+    dest: /etc/snortlite/snortlite.yaml
+    owner: root
+    group: "{{ ids_user }}"
+    mode: "0640"
+  notify: Restart snortlite
+
+- name: Make /opt and /etc snortlite readable by the service user
+  ansible.builtin.file:
+    path: "{{ item }}"
+    group: "{{ ids_user }}"
+  loop: [/opt/snortlite, /etc/snortlite]
+
+- name: Audit snortlite's nft calls under their own key
+  ansible.builtin.template:
+    src: audit-ips-block.rules.j2
+    dest: /etc/audit/rules.d/10-ips-block.rules
+    mode: "0640"
+  vars:
+    ids_uid: "{{ getent_passwd[ids_user][1] }}"
+  notify: Reload audit rules
+
+- name: Install the snortlite unit
+  ansible.builtin.template:
+    src: snortlite.service.j2
+    dest: /etc/systemd/system/snortlite.service
+    mode: "0644"
+  notify: Restart snortlite
+
+- name: Enable and start snortlite
+  ansible.builtin.systemd:
+    name: snortlite
+    state: started
+    enabled: true
+    daemon_reload: true
+
+- name: Flush handlers so snortlite runs the new rules before acceptance checks
+  ansible.builtin.meta: flush_handlers

@@ -1,0 +1,19 @@
+{{ ansible_managed | comment }}
+# snortlite config (docs/BACKEND_SPEC.md 3.5). Reference copy: ids/snortlite.yaml.
+interface: {{ ids_interface }}
+mode: {{ ids_mode }}
+rules: local.rules
+log_dir: /var/log/snortlite
+alertmanager_url: http://{{ ctrl01_ip }}:9093
+block_seconds: {{ ids_block_seconds }}
+never_block: [{{ admin_host_ip }}/32, {{ ctrl01_ip }}/32]
+vars:
+  HOME_NET: {{ ansible_host }}/32   # host sensor: protect this host only
+  TRUSTED_NET: "[{{ admin_host_ip }},{{ ctrl01_ip }}]"
+  SSH_PORTS: 22
+  HTTP_PORTS: "[80,8080,9100]"
+portscan:
+  enabled: true
+  ports: 15
+  seconds: 10
+  action: drop

@@ -1,0 +1,6 @@
+{{ ansible_managed | comment }}
+# Sorts before secagent-fw-change.rules, and the first matching syscall
+# rule wins [VERIFY with `auditctl -l` order]: snortlite's own nft calls are
+# audited under ips_block, so IPS blocks stay evidenced without firing the
+# T4 fw_change scenario.
+-a always,exit -F arch=b64 -S execve -F exe=/usr/sbin/nft -F uid={{ ids_uid }} -k ips_block

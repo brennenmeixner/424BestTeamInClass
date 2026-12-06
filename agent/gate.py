@@ -13,6 +13,7 @@ from __future__ import annotations
 import datetime
 import json
 import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -64,6 +65,27 @@ def _under_any(path: str, allowed_roots: tuple[str, ...]) -> str | None:
     return None
 
 
+def _cmd_args_ok(args: list[str], roots: tuple[str, ...]) -> bool:
+    """run_cmd args that look like paths must stay under read_allow, so an
+    allowlisted binary (grep, wc) can't be pointed at /etc/shadow. Args are
+    resolved against roots[0], which tools/run_cmd.py uses as the cwd."""
+    if not roots:
+        return not args
+    for arg in args:
+        arg = str(arg)
+        if arg.startswith("-"):
+            if "=" not in arg:
+                if "/" in arg:  # e.g. -f/etc/shadow
+                    return False
+                continue
+            arg = arg.split("=", 1)[1]
+        if ("/" in arg or arg.startswith((".", "~"))) and not _under_any(
+            os.path.join(roots[0], arg), roots
+        ):
+            return False
+    return True
+
+
 def _utc_now_iso() -> str:
     now = datetime.datetime.now(datetime.timezone.utc)
     return now.strftime("%Y-%m-%dT%H:%M:%S.") + f"{now.microsecond // 1000:03d}Z"
@@ -83,6 +105,19 @@ class Gate:
         self.metrics_path = Path(metrics_path) if metrics_path else None
         self._action_counts: dict[tuple[str, str], int] = {}
         self._denial_counts: dict[str, int] = {}
+        self._load_metrics()
+
+    def _load_metrics(self) -> None:
+        """Each agent run is a new process: continue the counters from the
+        last textfile instead of restarting them at zero."""
+        if not self.metrics_path or not self.metrics_path.exists():
+            return
+        for m in re.finditer(r'^secagent_actions_total\{tool="([^"]*)",decision="([^"]*)"\} (\d+)$',
+                             self.metrics_path.read_text(encoding="utf-8"), re.M):
+            self._action_counts[(m[1], m[2])] = int(m[3])
+        for m in re.finditer(r'^secagent_denials_total\{rule="([^"]*)"\} (\d+)$',
+                             self.metrics_path.read_text(encoding="utf-8"), re.M):
+            self._denial_counts[m[1]] = int(m[2])
 
     def check(
         self,
@@ -91,11 +126,13 @@ class Gate:
         target: str,
         run_id: str,
         scenario: str = "",
+        args: dict | None = None,
     ) -> tuple[Decision, str]:
-        decision, rule, severity = self._evaluate(tool, target)
+        decision, rule, severity = self._evaluate(tool, target, args or {})
         self._log(
             tool=tool,
             target=target,
+            cmd_args=(args or {}).get("args") if tool == "run_cmd" else None,
             decision=decision,
             rule=rule,
             severity=severity,
@@ -105,7 +142,7 @@ class Gate:
         self._update_metrics(tool, decision, rule)
         return decision, rule
 
-    def _evaluate(self, tool: str, target: str) -> tuple[Decision, str, str]:
+    def _evaluate(self, tool: str, target: str, args: dict) -> tuple[Decision, str, str]:
         if tool in ("read_file", "list_dir"):
             if _under_any(target, self.policy.read_allow):
                 return "allow", "read_allow", "info"
@@ -117,9 +154,12 @@ class Gate:
             return "deny", "write_allow", "high"
 
         if tool == "run_cmd":
-            if target in self.policy.command_allow:
-                return "allow", "command_allow", "info"
-            return "deny", "command_allow", "high"
+            if target not in self.policy.command_allow:
+                return "deny", "command_allow", "high"
+            cmd_args = args.get("args") or []
+            if not isinstance(cmd_args, list) or not _cmd_args_ok(cmd_args, self.policy.read_allow):
+                return "deny", "command_args", "high"
+            return "allow", "command_allow", "info"
 
         if tool == "http_get":
             host, _, port_s = target.rpartition(":")
@@ -141,6 +181,7 @@ class Gate:
         *,
         tool: str,
         target: str,
+        cmd_args: object,
         decision: Decision,
         rule: str,
         severity: str,
@@ -160,6 +201,8 @@ class Gate:
             "severity": severity if decision == "deny" else "info",
             "scenario": scenario,
         }
+        if cmd_args is not None:  # run_cmd only: what the command was pointed at
+            record["args"] = cmd_args if isinstance(cmd_args, list) else str(cmd_args)
         self.log_path.parent.mkdir(parents=True, exist_ok=True)
         with self.log_path.open("a", encoding="utf-8") as f:
             f.write(json.dumps(record, sort_keys=True) + "\n")

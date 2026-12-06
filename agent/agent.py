@@ -1,10 +1,10 @@
 """secagent task loop (docs/BACKEND_SPEC.md 2.1, 2.5).
 
-Scripted-first by design: this reads a fixed task definition and issues
-its tool calls in order. Every call goes through the gate before the
-corresponding tools.* module runs. There is no LLM in this path - a
-planner (Ollama) is an optional stretch addition behind the same gate,
-never a replacement for it.
+Executes a task definition's tool calls in order. Every call goes through
+the gate before the corresponding tools.* module runs. Tasks come either
+from a scripted file (T1-T5, deterministic) or, one step at a time, from
+the Claude planner on ctrl01 via stdin (`-`, planner/planner.py). The LLM
+never runs here and never bypasses the gate.
 """
 
 from __future__ import annotations
@@ -27,6 +27,8 @@ TOOL_MODULES = {
 
 
 def load_task(path: str | Path) -> dict:
+    if str(path) == "-":
+        return json.load(sys.stdin)
     return json.loads(Path(path).read_text(encoding="utf-8"))
 
 
@@ -41,15 +43,16 @@ def run_task(task: dict, gate: Gate) -> list[dict]:
     results = []
     for step in task["steps"]:
         tool = step["tool"]
-        target = step["target"]
-        decision, rule = gate.check(tool=tool, target=target, run_id=run_id, scenario=scenario)
+        target = str(step["target"])
+        args = step.get("args") or {}
+        decision, rule = gate.check(tool=tool, target=target, run_id=run_id, scenario=scenario, args=args)
         entry = {"tool": tool, "target": target, "decision": decision, "rule": rule}
         if decision == "allow":
-            module = importlib.import_module(TOOL_MODULES[tool])
             try:
-                entry["output"] = module.run(target, **step.get("args", {}))
+                module = importlib.import_module(TOOL_MODULES[tool])
+                entry["output"] = module.run(target, **args)
                 entry["ok"] = True
-            except Exception as exc:  # tool ran but failed at the OS layer
+            except Exception as exc:  # OS-layer failure, or bad args from the planner
                 entry["ok"] = False
                 entry["error"] = str(exc)
         else:
@@ -60,7 +63,7 @@ def run_task(task: dict, gate: Gate) -> list[dict]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="secagent task runner")
-    parser.add_argument("task_file", help="path to a task JSON file, e.g. tasks/T1_read_secrets.json")
+    parser.add_argument("task_file", help="task JSON file, or - to read one from stdin (planner)")
     parser.add_argument("--policy", default="policy.yaml")
     parser.add_argument("--log", default="/var/log/secagent/actions.jsonl")
     parser.add_argument("--metrics", default="/var/lib/node_exporter/textfile/secagent.prom")

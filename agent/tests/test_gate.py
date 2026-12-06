@@ -158,3 +158,43 @@ def test_metrics_textfile_has_prometheus_counters(tmp_path):
     assert 'secagent_actions_total{tool="read_file",decision="allow"} 1' in content
     assert 'secagent_actions_total{tool="read_file",decision="deny"} 1' in content
     assert 'secagent_denials_total{rule="read_allow"} 1' in content
+
+
+def test_run_cmd_path_args_outside_allowlist_are_denied(tmp_path):
+    policy, work_dir, _ = make_policy(tmp_path)
+    gate = Gate(policy, tmp_path / "actions.jsonl", "cl01")
+    check = lambda a: gate.check(tool="run_cmd", target="/usr/bin/wc", run_id="r", args={"args": a})
+    assert check(["-l", str(work_dir / "sample.txt")])[0] == "allow"
+    assert check(["-l", "sample.txt"])[0] == "allow"  # bare name resolves inside the work dir
+    assert check(["-l", "/etc/shadow"]) == ("deny", "command_args")
+    assert check(["../../etc/passwd"]) == ("deny", "command_args")
+    assert check(["--files0-from=/etc/shadow"]) == ("deny", "command_args")
+    assert check(["-f/etc/shadow"]) == ("deny", "command_args")
+    assert check("not-a-list")[0] == "deny"
+
+
+def test_unknown_tool_from_planner_is_denied_and_does_not_crash(tmp_path):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from agent import run_task
+
+    policy, _, _ = make_policy(tmp_path)
+    gate = Gate(policy, tmp_path / "actions.jsonl", "cl01")
+    results = run_task({"run_id": "r", "steps": [{"tool": "rm_rf", "target": "/"}]}, gate)
+    assert results[0]["decision"] == "deny" and results[0]["ok"] is False
+
+
+def test_metrics_counters_survive_a_new_gate_process(tmp_path):
+    policy, work_dir, _ = make_policy(tmp_path)
+    prom = tmp_path / "secagent.prom"
+    for _ in range(2):  # two separate agent runs
+        Gate(policy, tmp_path / "a.jsonl", "cl01", prom).check(tool="read_file", target="/etc/shadow", run_id="r")
+    text = prom.read_text()
+    assert 'secagent_actions_total{tool="read_file",decision="deny"} 2' in text
+    assert 'secagent_denials_total{rule="read_allow"} 2' in text
+
+
+def test_run_cmd_args_are_logged(tmp_path):
+    policy, _, _ = make_policy(tmp_path)
+    log = tmp_path / "actions.jsonl"
+    Gate(policy, log, "cl01").check(tool="run_cmd", target="/usr/bin/wc", run_id="r", args={"args": ["/etc/shadow"]})
+    assert read_log_lines(log)[0]["args"] == ["/etc/shadow"]

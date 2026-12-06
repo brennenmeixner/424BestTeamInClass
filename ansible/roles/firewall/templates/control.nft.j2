@@ -1,0 +1,27 @@
+{{ ansible_managed | comment }}
+#
+# ctrl01 keeps its NAT NIC only for the Claude planner (docs/BACKEND_SPEC.md
+# 1, 2.5). The single route out of the lab: user {{ planner_user }} -> the
+# Anthropic API on TCP 443, plus DNS through systemd-resolved. Everything
+# else leaving {{ lab_subnet }} is logged and dropped.
+# [VERIFY] the resolver's user name (`ps -o user= -C systemd-resolved`).
+
+# Replace, don't append, on every reload.
+flush ruleset
+
+table inet lab {
+  chain output {
+    type filter hook output priority 0; policy accept;
+
+    oif "lo" accept
+    ct state established,related accept
+    ip daddr {{ lab_subnet }} accept
+
+    meta skuid "systemd-resolve" udp dport 53 accept
+    meta skuid "systemd-resolve" tcp dport 53 accept
+    meta skuid "{{ planner_user }}" ip daddr { {{ anthropic_api_cidrs_v4 | join(', ') }} } tcp dport 443 accept
+    meta skuid "{{ planner_user }}" ip6 daddr { {{ anthropic_api_cidrs_v6 | join(', ') }} } tcp dport 443 accept
+
+    log prefix "LAB-EGRESS-DENY " drop
+  }
+}

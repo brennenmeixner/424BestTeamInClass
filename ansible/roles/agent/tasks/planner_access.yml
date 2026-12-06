@@ -1,0 +1,36 @@
+---
+# Lets ctrl01's Claude planner send gated steps to this client: a key-only
+# account whose single sudo right is `run_task.sh - <run-id>`, which runs
+# agent.py as secagent inside the systemd sandbox (docs/BACKEND_SPEC.md 2.5).
+# Included from playbooks/instrument.yml after control_console made the key.
+
+- name: Create the planner account (no password, no login shell)
+  ansible.builtin.user:
+    name: "{{ planner_user }}"
+    shell: /bin/sh   # sshd needs a shell to run the forced command
+    password: "!"
+    state: present
+
+- name: Install the planner key's forced command
+  ansible.builtin.copy:
+    src: planner-forced-command.sh
+    dest: /opt/secagent/planner-forced-command.sh
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Authorize ctrl01's planner key for run_task.sh only
+  ansible.posix.authorized_key:
+    user: "{{ planner_user }}"
+    key: "{{ hostvars[groups['control'][0]].control_console_planner_pubkey }}"
+    key_options: 'command="/opt/secagent/planner-forced-command.sh",from="{{ ctrl01_ip }}",restrict'
+    exclusive: true
+
+- name: Allow the planner to run gated steps, nothing else
+  ansible.builtin.copy:
+    content: |
+      # Managed by Ansible (roles/agent/tasks/planner_access.yml)
+      {{ planner_user }} ALL=(root) NOPASSWD: /opt/secagent/run_task.sh - *
+    dest: /etc/sudoers.d/secagent-planner
+    mode: "0440"
+    validate: "visudo -cf %s"

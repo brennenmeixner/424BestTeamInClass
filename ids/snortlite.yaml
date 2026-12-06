@@ -1,0 +1,19 @@
+# Reference config for local tests and `python3 ids/ids.py -T -c ids/snortlite.yaml`.
+# The deployed copy is rendered from ansible/roles/ids/templates/snortlite.yaml.j2.
+interface: ens33          # [VERIFY] lab NIC name on the VMs (ip -br link)
+mode: ips                 # ids: drop/reject only alert. ips: also block the source in nftables
+rules: local.rules
+log_dir: /var/log/snortlite
+alertmanager_url: http://10.42.0.10:9093
+block_seconds: 60
+never_block: [10.42.0.1/32, 10.42.0.10/32]   # admin host adapter [VERIFY] + ctrl01
+vars:
+  HOME_NET: 10.42.0.0/24
+  TRUSTED_NET: "[10.42.0.1,10.42.0.10]"
+  SSH_PORTS: 22
+  HTTP_PORTS: "[80,8080,9100]"
+portscan:                 # sfPortscan-like preprocessor, gid 122
+  enabled: true
+  ports: 15               # distinct dst host:port pairs from one source...
+  seconds: 10             # ...within this window
+  action: drop            # alert | drop (drop blocks in IPS mode)
