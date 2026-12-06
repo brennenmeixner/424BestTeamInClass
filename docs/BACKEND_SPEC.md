@@ -177,7 +177,7 @@ Our own stdlib-Python engine (`ids/`), modelled on Snort, not Snort itself. Each
 
 ### 3.6 SecAgent Console (TUI, replaces Grafana)
 
-Textual app on ctrl01, `sudo -u planner secagent-console`. Tabs: Overview (alert counts by severity, gate allow/deny, IDS events/blocks, latest alerts), Alerts, IDS/IPS, Agent (gate decisions from forwarded `actions.jsonl`), Planner (type a task and Enter to start a Claude run, live transcript), Hosts (up/CPU/memory from Prometheus). Refresh every 2 s; reads only files the pipeline already writes. Colours follow the `CLAUDE_DESIGN_HANDOFF.md` tokens.
+Textual app on ctrl01, `sudo -u planner secagent-console`. Tabs: Overview (alert counts by severity, gate allow/deny, IDS events/blocks, latest alerts), Alerts, IDS/IPS, Agent (gate decisions from forwarded `actions.jsonl`), Planner (type a task and Enter to start a Claude run, live transcript), Hosts (up/CPU/memory from Prometheus), Graphs (sparklines: alerts and high-severity alerts per minute, gate allows/denials per minute over 30 min, CPU per host over 15 min from Prometheus), Logs (pick any log under `/var/log/lab`, last 300 lines, live). Refresh every 2 s; reads only files the pipeline already writes. Colours follow the `CLAUDE_DESIGN_HANDOFF.md` tokens.
 
 ---
 

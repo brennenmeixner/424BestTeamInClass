@@ -57,4 +57,27 @@ def test_app_renders_every_tab_with_prometheus_down(tmp_path):
             assert app.query_one("#actions").row_count == 2
             assert app.query_one("#planner").row_count == 1
             assert app.query_one("#hosts").get_row_at(0)[0] == "Prometheus unreachable"
+            assert app.query_one("#spark-deny").data  # graphs render without Prometheus
+            app.query_one("#logfile").value = str(tmp_path / "alerts.jsonl")
+            await pilot.pause()
+            assert app.query_one("#logview").line_count == 3
     asyncio.run(run())
+
+
+def test_per_minute_buckets_oldest_first():
+    import datetime
+    now = datetime.datetime(2026, 12, 5, 10, 30, 30, tzinfo=datetime.timezone.utc)
+    stamps = ["2026-12-05T10:30:10.000Z", "2026-12-05T10:29:50.000Z", "2026-12-05T10:28:00.000Z",
+              "2026-12-05T09:00:00.000Z", "bad", ""]
+    # buckets are 60 s steps back from now: 20 s and 40 s ago share the newest one
+    assert console.per_minute(stamps, now, minutes=3) == [1, 0, 2]
+
+
+def test_log_files_lists_alerts_client_logs_and_planner_runs(tmp_path):
+    seed(tmp_path)
+    (tmp_path / "10.42.0.21" / "snortlite").mkdir()
+    (tmp_path / "10.42.0.21" / "snortlite" / "alert_fast.txt").write_text("x\n")
+    names = [str(p.relative_to(tmp_path)) for p in console.log_files(tmp_path)]
+    assert names == ["alerts.jsonl", "10.42.0.21/secagent-actions.log", "10.42.0.21/snortlite/alert_fast.txt",
+                     "planner/P-1.jsonl"]
+    assert '"AgentDenialsRising"' in console.tail_lines(tmp_path / "alerts.jsonl", 2)[0]

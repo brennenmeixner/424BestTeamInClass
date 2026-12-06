@@ -10,6 +10,7 @@ nft -f /etc/nftables.d/lab.nft
 install -d -m 0755 /var/log/labshare
 touch /var/log/labshare/secagent-actions.log /var/log/labshare/sshd.log /var/log/labshare/fwchange.log
 chown secagent:secagent /var/log/labshare/secagent-actions.log
+install -d -o labids -g labids -m 0755 /var/log/labshare/snortlite
 ln -sf /var/log/labshare/secagent-actions.log /var/log/secagent/actions.jsonl
 
 install -d -o planner -g planner -m 0700 /home/planner/.ssh
