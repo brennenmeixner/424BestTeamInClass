@@ -1,7 +1,8 @@
 ---
 # Phase 3: Instrument. See docs/BUILD_PLAN.md Phase 3, docs/BACKEND_SPEC.md
 # section 3. node_exporter runs everywhere; the monitoring/detection stack
-# is control-node only (central-parse design).
+# is control-node only (central-parse design). ctrl01's firewall comes
+# last because every download above needs its setup-phase egress.
 
 - name: Install node_exporter on all lab hosts
   hosts: lab
@@ -14,6 +15,21 @@
   become: true
   roles:
     - control_prometheus
-    - control_grafana
     - control_crowdsec
     - control_alertmanager
+    - control_console
+
+- name: Let the ctrl01 planner run gated agent steps on clients
+  hosts: clients
+  become: true
+  tasks:
+    - name: Authorize the planner
+      ansible.builtin.include_role:
+        name: agent
+        tasks_from: planner_access
+
+- name: "Lockdown: restrict ctrl01 egress to the Anthropic API (after all downloads)"
+  hosts: control
+  become: true
+  roles:
+    - firewall

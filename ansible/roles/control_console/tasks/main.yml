@@ -1,0 +1,79 @@
+---
+# control_console role: the Claude planner and the SecAgent Console TUI on
+# ctrl01 (docs/BACKEND_SPEC.md 2.5, 3.6). Runs on [control] only, during the
+# setup phase (pip needs egress; the firewall lockdown runs afterwards).
+
+- name: Install venv support
+  ansible.builtin.apt:
+    name: python3-venv
+    state: present
+
+- name: Create the planner user (key-only SSH client, in adm to read lab logs)
+  ansible.builtin.user:
+    name: "{{ planner_user }}"
+    system: true
+    shell: /usr/sbin/nologin
+    groups: adm
+    append: true
+    generate_ssh_key: true
+    ssh_key_type: ed25519
+    ssh_key_comment: "secagent-planner@ctrl01"
+    state: present
+  register: control_console_planner_account
+
+- name: Publish the planner public key for the client play
+  ansible.builtin.set_fact:
+    control_console_planner_pubkey: "{{ control_console_planner_account.ssh_public_key }}"
+
+- name: Create console directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner | default('root') }}"
+    group: "{{ planner_user }}"
+    mode: "{{ item.mode | default('0755') }}"
+  loop:
+    - { path: /opt/lab/planner }
+    - { path: /opt/lab/planner/tasks }
+    - { path: /opt/lab/tui }
+    - { path: /etc/secagent, mode: "0750" }
+    - { path: /var/log/lab/planner, owner: "{{ planner_user }}", mode: "0750" }
+
+- name: Install pinned Python packages into /opt/lab/venv
+  ansible.builtin.pip:
+    name:
+      - "anthropic=={{ anthropic_sdk_version }}"
+      - "textual=={{ textual_version }}"
+      - "PyYAML=={{ pyyaml_version }}"
+    virtualenv: /opt/lab/venv
+    virtualenv_command: python3 -m venv
+
+- name: Deploy planner and console code
+  ansible.builtin.copy:
+    src: "{{ item.src }}"
+    dest: "{{ item.dest }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - { src: "{{ planner_repo_src }}/planner.py", dest: /opt/lab/planner/planner.py }
+    - { src: "{{ planner_repo_src }}/tasks/", dest: /opt/lab/planner/tasks/ }
+    - { src: "{{ tui_repo_src }}/console.py", dest: /opt/lab/tui/console.py }
+
+- name: Write the planner environment file from Ansible Vault
+  ansible.builtin.template:
+    src: planner.env.j2
+    dest: /etc/secagent/planner.env
+    owner: root
+    group: "{{ planner_user }}"
+    mode: "0640"
+  no_log: true
+
+- name: Install launchers
+  ansible.builtin.template:
+    src: launcher.sh.j2
+    dest: "/usr/local/bin/{{ item.name }}"
+    mode: "0755"
+  loop:
+    - { name: secagent-console, script: /opt/lab/tui/console.py }
+    - { name: secagent-plan, script: /opt/lab/planner/planner.py }

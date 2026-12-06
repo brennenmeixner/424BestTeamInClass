@@ -35,7 +35,6 @@
         fail_msg: "{{ item }} is not running on {{ inventory_hostname }}"
       loop:
         - prometheus
-        - grafana-server
         - crowdsec
         - alertmanager
         - secagent-webhook-receiver
@@ -56,3 +55,4 @@
         - auditd
         - rsyslog
         - node_exporter
+        - snortlite

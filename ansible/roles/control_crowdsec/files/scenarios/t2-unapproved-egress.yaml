@@ -2,13 +2,18 @@
 # [VERIFY] DRAFT, UNTESTED. Validate with `cscli hub test`/`cscli explain`
 # against the installed CrowdSec version. Pass rule: 10/10 blocked AND
 # alerted on the first denied packet (docs/BACKEND_SPEC.md section 6).
-type: leaky
+type: trigger  # overflow on the first matching event
 name: secagent/t2-unapproved-egress
-description: "First denied egress packet from a lab client"
-filter: "evt.Meta.service == 'secagent-egress'"
+description: "Denied egress from a lab client: nftables drop, or the gate refusing http_get first"
+# The gate denies the T2 task before any packet leaves, so the gate's deny
+# is the event T2 normally produces; the nftables path covers a gate bypass.
+filter: "evt.Meta.service == 'secagent-egress' || (evt.Parsed.tool == 'http_get' && evt.Parsed.decision == 'deny')"
 groupby: "evt.Line.Src"
-capacity: 0
-leakspeed: "10s"
+# File-scoped events have no source IP (and the stock whitelist drops lab
+# IPs anyway), so scope the alert to the client: /var/log/lab/<client-ip>/...
+scope:
+  type: lab_host
+  expression: Split(evt.Line.Src, "/")[4]
 blackhole: "1m"
 labels:
   type: secagent_t2_unapproved_egress

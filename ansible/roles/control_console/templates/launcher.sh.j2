@@ -1,0 +1,9 @@
+#!/bin/sh
+{{ ansible_managed | comment }}
+# Run as the planner user: sudo -u {{ planner_user }} {{ item.name }} [args]
+# Loads the API key from a root:{{ planner_user }} 0640 file so it never
+# appears on a command line.
+set -a
+. /etc/secagent/planner.env
+set +a
+exec /opt/lab/venv/bin/python {{ item.script }} "$@"

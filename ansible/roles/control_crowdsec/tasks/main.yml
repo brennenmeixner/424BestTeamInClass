@@ -1,7 +1,8 @@
 ---
 # control_crowdsec role: install CrowdSec, deploy acquisition config plus
 # the custom T1/T2/T4 parsers and scenarios, install the stock ssh-bf
-# collection for T3. Runs on [control] only - central-parse design, see
+# collection for T3, and send every alert to the local receiver through
+# the http notification plugin. Runs on [control] only - central-parse design, see
 # docs/BACKEND_SPEC.md section 3.1 item 2.
 #
 # The custom parsers/scenarios under files/ are explicitly marked
@@ -61,6 +62,24 @@
     - t4-firewall-drift.yaml
   notify: Restart crowdsec
 
+- name: Deploy lab profiles (notify the receiver on every alert)
+  ansible.builtin.copy:
+    src: profiles.yaml
+    dest: /etc/crowdsec/profiles.yaml
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart crowdsec
+
+- name: Deploy the http notification config
+  ansible.builtin.copy:
+    src: notifications/http.yaml
+    dest: /etc/crowdsec/notifications/http.yaml
+    owner: root
+    group: root
+    mode: "0600"  # [VERIFY] owner the plugin runs as needs read access (config.yaml plugin_config)
+  notify: Restart crowdsec
+
 - name: Update the CrowdSec hub index
   ansible.builtin.command: cscli hub update
   changed_when: true
@@ -75,6 +94,12 @@
   changed_when: "'already up-to-date' not in control_crowdsec_hub_install.stdout"
   # [VERIFY] exact hub item names/paths against the installed CrowdSec
   # version - run `cscli hub list` to confirm before Phase 4.
+
+- name: Remove the stock private-IP whitelist (every lab address is private, T3 would never alert)
+  ansible.builtin.command: cscli parsers remove crowdsecurity/whitelists --force
+  register: control_crowdsec_wl
+  changed_when: "'Removed' in control_crowdsec_wl.stdout + control_crowdsec_wl.stderr"
+  notify: Restart crowdsec
 
 - name: Enable and start CrowdSec
   ansible.builtin.service:

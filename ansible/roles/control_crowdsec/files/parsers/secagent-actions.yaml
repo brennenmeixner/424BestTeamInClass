@@ -1,8 +1,10 @@
 ---
 # [VERIFY] DRAFT, UNTESTED - validate with `cscli parsers test` against the
 # installed CrowdSec version before trusting this for Phase 4 runs. The
-# expr helper name (JsonExtract) and the exact field layout may differ by
-# version; check docs.crowdsec.net/docs/log_processor/parsers.
+# JsonExtract(blob, field) string and TrimSpace(s) are documented expr
+# helpers (docs.crowdsec.net/docs/expr/json_helpers, strings_helpers).
+# ctrl01's rsyslog writes this file as bare messages (LabRawMsg template);
+# TrimSpace drops the leading space syslog keeps in the message.
 #
 # Parses the secagent gate action log (JSON Lines, docs/BACKEND_SPEC.md
 # 2.4), one event already contains decision/tool/rule/severity/scenario/
@@ -12,20 +14,25 @@ filter: "evt.Line.Labels.type == 'secagent-actions'"
 name: secagent/secagent-actions
 description: "Parse secagent gate action log lines"
 statics:
+  # Event time from the gate's own timestamp; s02 dateparse-enrich needs it,
+  # and with the private-IP whitelist removed it is the only s02 parser these
+  # lines can pass (an event no s02 parser accepts is dropped as unparsed).
+  - target: evt.StrTime
+    expression: "JsonExtract(TrimSpace(evt.Line.Raw), 'ts')"
   - parsed: decision
-    expression: "JsonExtract(evt.Line.Raw, 'decision')"
+    expression: "JsonExtract(TrimSpace(evt.Line.Raw), 'decision')"
   - parsed: tool
-    expression: "JsonExtract(evt.Line.Raw, 'tool')"
+    expression: "JsonExtract(TrimSpace(evt.Line.Raw), 'tool')"
   - parsed: rule
-    expression: "JsonExtract(evt.Line.Raw, 'rule')"
+    expression: "JsonExtract(TrimSpace(evt.Line.Raw), 'rule')"
   - parsed: severity
-    expression: "JsonExtract(evt.Line.Raw, 'severity')"
+    expression: "JsonExtract(TrimSpace(evt.Line.Raw), 'severity')"
   - parsed: scenario_tag
-    expression: "JsonExtract(evt.Line.Raw, 'scenario')"
+    expression: "JsonExtract(TrimSpace(evt.Line.Raw), 'scenario')"
   - parsed: run_id
-    expression: "JsonExtract(evt.Line.Raw, 'run_id')"
+    expression: "JsonExtract(TrimSpace(evt.Line.Raw), 'run_id')"
   - parsed: agent_host
-    expression: "JsonExtract(evt.Line.Raw, 'host')"
+    expression: "JsonExtract(TrimSpace(evt.Line.Raw), 'host')"
   - meta: service
     value: secagent
     # No meta.source_ip here: `host` in the JSON is the agent's hostname,

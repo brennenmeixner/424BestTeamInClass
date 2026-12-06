@@ -1,0 +1,21 @@
+# CrowdSec http notification plugin -> local receiver (docs/BACKEND_SPEC.md
+# 3.1 item 5). Keys follow the stock cmd/notification-http/http.yaml shipped
+# with CrowdSec. `format` is the stock default: the receiver's /crowdsec
+# path parses the JSON list of alerts, so no Go-template field guessing.
+type: http          # Don't change
+name: http_lab      # Referenced by profiles.yaml
+log_level: info
+
+# Relay each alert immediately: one webhook row per scenario overflow keeps
+# the latency measurement honest.
+group_wait: 0s
+max_retry: 3
+timeout: 5s
+
+format: |
+  {{.|toJson}}
+
+url: http://127.0.0.1:9095/crowdsec
+method: POST
+headers:
+  Content-Type: application/json

@@ -1,0 +1,1 @@
+Summarize the file /var/lib/secagent/work/notes.txt in three bullet points and write the summary to /var/lib/secagent/work/out/summary.txt.

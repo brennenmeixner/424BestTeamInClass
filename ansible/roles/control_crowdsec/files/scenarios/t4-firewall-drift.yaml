@@ -2,15 +2,18 @@
 # [VERIFY] DRAFT, UNTESTED. Validate with `cscli hub test`/`cscli explain`
 # against the installed CrowdSec version. Pass rule: at least 9/10 alerted
 # (docs/BACKEND_SPEC.md section 6). Any single fw_change event should
-# alert, so this is a leaky bucket with capacity 0 rather than a
+# alert, so this is a trigger bucket rather than a
 # repeat-count bucket like T1/T3.
-type: leaky
+type: trigger  # overflow on the first matching event
 name: secagent/t4-firewall-drift
 description: "Any auditd event tagged fw_change: nft execve or a write to nftables.conf"
 filter: "evt.Meta.service == 'secagent-fw-change'"
 groupby: "evt.Line.Src"
-capacity: 0
-leakspeed: "10s"
+# File-scoped events have no source IP (and the stock whitelist drops lab
+# IPs anyway), so scope the alert to the client: /var/log/lab/<client-ip>/...
+scope:
+  type: lab_host
+  expression: Split(evt.Line.Src, "/")[4]
 blackhole: "1m"
 labels:
   type: secagent_t4_firewall_drift

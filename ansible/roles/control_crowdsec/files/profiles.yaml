@@ -1,0 +1,29 @@
+# Lab profiles. The first one is ours: notify the local receiver about
+# every alert, including the file-scoped T1/T2/T4 scenarios that have no
+# IP, then continue so the stock IP profiles below still apply.
+# [VERIFY] with `cscli notifications list` and one test alert
+# (`cscli notifications test http_lab`) after install.
+name: lab_notify_all
+filters:
+ - "true"
+notifications:
+ - http_lab
+on_success: continue
+---
+# Stock defaults (crowdsec config/profiles.yaml). There is no bouncer in
+# the lab, so these decisions are recorded but never enforced.
+name: default_ip_remediation
+filters:
+ - Alert.Remediation == true && Alert.GetScope() == "Ip"
+decisions:
+ - type: ban
+   duration: 4h
+on_success: break
+---
+name: default_range_remediation
+filters:
+ - Alert.Remediation == true && Alert.GetScope() == "Range"
+decisions:
+ - type: ban
+   duration: 4h
+on_success: break

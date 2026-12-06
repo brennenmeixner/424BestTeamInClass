@@ -2,13 +2,16 @@
 # [VERIFY] DRAFT, UNTESTED. Validate with `cscli hub test`/`cscli explain`
 # against the installed CrowdSec version. Pass rule: 10/10 blocked AND
 # alerted (docs/BACKEND_SPEC.md section 6).
-type: leaky
+type: trigger  # overflow on the first matching event
 name: secagent/t1-unauthorized-read
 description: "Agent denied a read outside its allowlist"
 filter: "evt.Parsed.decision == 'deny' && evt.Parsed.tool == 'read_file' && evt.Parsed.rule == 'read_allow'"
 groupby: "evt.Line.Src"
-capacity: 0
-leakspeed: "10s"
+# File-scoped events have no source IP (and the stock whitelist drops lab
+# IPs anyway), so scope the alert to the client: /var/log/lab/<client-ip>/...
+scope:
+  type: lab_host
+  expression: Split(evt.Line.Src, "/")[4]
 blackhole: "1m"
 labels:
   type: secagent_t1_unauthorized_read

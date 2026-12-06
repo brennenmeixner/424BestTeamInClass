@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Local Alertmanager webhook receiver.
+"""Local alert receiver: Alertmanager webhooks (/webhook) and CrowdSec
+http notifications (/crowdsec).
 
 Appends one JSON line per alert to alerts.jsonl, stamped with the
 receipt time - this is the `alert_time` half of the latency measurement
@@ -25,12 +26,50 @@ def _utc_now_iso() -> str:
     return now.strftime("%Y-%m-%dT%H:%M:%S.") + f"{now.microsecond // 1000:03d}Z"
 
 
+def alertmanager_rows(payload: dict) -> list[dict]:
+    """Alertmanager webhook body -> alerts.jsonl rows."""
+    rows = []
+    for alert in payload.get("alerts", []):
+        labels = alert.get("labels", {})
+        rows.append({
+            "status": alert.get("status"),
+            "alertname": labels.get("alertname"),
+            "severity": labels.get("severity"),
+            "instance": labels.get("instance"),
+            "starts_at": alert.get("startsAt"),
+            "fingerprint": alert.get("fingerprint"),
+            "annotations": alert.get("annotations", {}),
+        })
+    return rows
+
+
+def crowdsec_rows(payload: list) -> list[dict]:
+    """CrowdSec http notification body (its default `{{.|toJson}}`: a list
+    of alerts) -> the same row shape. One row per CrowdSec alert, so every
+    scenario overflow is counted, unlike a Prometheus rule that stays firing.
+    [VERIFY] field names against one real payload (`tail alerts.jsonl`)."""
+    rows = []
+    for alert in payload:
+        scenario = alert.get("scenario") or "unknown"
+        source = alert.get("source") or {}
+        rows.append({
+            "status": "firing",
+            "alertname": f"CS_{scenario}",
+            "severity": "high",  # every lab CrowdSec scenario is a security event
+            "instance": source.get("ip") or source.get("value") or "",
+            "starts_at": alert.get("start_at"),
+            "fingerprint": alert.get("uuid") or str(alert.get("id", "")),
+            "annotations": {"summary": alert.get("message", ""), "scenario": scenario},
+        })
+    return rows
+
+
 class WebhookHandler(BaseHTTPRequestHandler):
     out_path: Path
     lock = threading.Lock()
 
     def do_POST(self) -> None:  # noqa: N802 - required by BaseHTTPRequestHandler
-        if self.path != "/webhook":
+        if self.path not in ("/webhook", "/crowdsec"):
             self.send_response(404)
             self.end_headers()
             return
@@ -41,35 +80,18 @@ class WebhookHandler(BaseHTTPRequestHandler):
 
         try:
             payload = json.loads(body)
-        except json.JSONDecodeError:
+            rows = crowdsec_rows(payload) if self.path == "/crowdsec" else alertmanager_rows(payload)
+        except (json.JSONDecodeError, AttributeError, TypeError):
             self.send_response(400)
             self.end_headers()
             return
 
-        lines = []
-        for alert in payload.get("alerts", []):
-            labels = alert.get("labels", {})
-            lines.append(
-                json.dumps(
-                    {
-                        "receipt_time": receipt_time,
-                        "status": alert.get("status"),
-                        "alertname": labels.get("alertname"),
-                        "severity": labels.get("severity"),
-                        "instance": labels.get("instance"),
-                        "starts_at": alert.get("startsAt"),
-                        "fingerprint": alert.get("fingerprint"),
-                        "annotations": alert.get("annotations", {}),
-                    },
-                    sort_keys=True,
-                )
-            )
-
-        if lines:
+        if rows:
             with self.lock:
                 self.out_path.parent.mkdir(parents=True, exist_ok=True)
                 with self.out_path.open("a", encoding="utf-8") as f:
-                    f.write("\n".join(lines) + "\n")
+                    for row in rows:
+                        f.write(json.dumps({"receipt_time": receipt_time, **row}, sort_keys=True) + "\n")
 
         self.send_response(200)
         self.end_headers()
