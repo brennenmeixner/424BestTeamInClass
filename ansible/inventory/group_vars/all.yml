@@ -8,7 +8,6 @@ cl02_ip: "10.42.0.22"
 # Package / release pins [VERIFY against what the setup-phase NAT NIC can actually fetch]
 node_exporter_version: "1.11.1"
 prometheus_version: "3.11.3"
-grafana_version: "11.2.0"
 crowdsec_version: "1.6.3"
 alertmanager_version: "0.27.0"
 
@@ -29,4 +28,28 @@ chrony_source: "{{ ctrl01_ip }}"
 # Repo-relative path to the agent source (agent.py, gate.py, tools/, tasks/)
 # so roles can deploy it without duplicating it under ansible/roles/agent.
 secagent_repo_src: "{{ playbook_dir }}/../../agent"
-dashboards_repo_src: "{{ playbook_dir }}/../../dashboards"
+planner_repo_src: "{{ playbook_dir }}/../../planner"
+tui_repo_src: "{{ playbook_dir }}/../../tui"
+ids_repo_src: "{{ playbook_dir }}/../../ids"
+
+# Claude planner + TUI on ctrl01 (docs/BACKEND_SPEC.md 2.5, 3.6). pip pins.
+anthropic_sdk_version: "2.17.0"
+textual_version: "8.2.8"
+pyyaml_version: "6.0.2"
+planner_user: "planner"
+planner_model: "claude-opus-5-5"
+# ctrl01's only internet egress: api.anthropic.com:443 for the planner user.
+# Inbound API ranges from https://platform.claude.com/docs/en/api/ip-addresses
+# (checked 2026-12-05; Anthropic says they "will not change without notice").
+anthropic_api_cidrs_v4: ["160.79.104.0/23", "153.61.224.0/22"]
+anthropic_api_cidrs_v6: ["2607:6bc0::/48"]
+# anthropic_api_key lives in an Ansible Vault file, never in plain text:
+#   ansible-vault create ansible/inventory/group_vars/control/vault.yml
+# (a group_vars/<group>/ directory is loaded for that group; see README).
+
+# snortlite IDS/IPS on clients (docs/BACKEND_SPEC.md 3.5)
+ids_user: "labids"
+ids_interface: "ens33"   # [VERIFY] `ip -br link` on the lab VMs
+ids_mode: "ips"          # ids | ips
+ids_block_seconds: 60
+admin_host_ip: "10.42.0.1"   # [VERIFY] the VMware host-only adapter address on the team PC
