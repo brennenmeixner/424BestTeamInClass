@@ -1,0 +1,19 @@
+# Docker demo copy of ansible/roles/ids/templates/snortlite.yaml.j2.
+# @HOST_IP@ is filled in by client-entrypoint.sh.
+interface: eth0
+mode: ips
+rules: local.rules
+log_dir: /var/log/snortlite
+alertmanager_url: http://10.42.1.10:9093
+block_seconds: 60
+never_block: [10.42.1.1/32, 10.42.1.10/32]   # Docker bridge gateway + ctrl01
+vars:
+  HOME_NET: @HOST_IP@/32
+  TRUSTED_NET: "[10.42.1.1,10.42.1.10]"
+  SSH_PORTS: 22
+  HTTP_PORTS: "[80,8080,9100]"
+portscan:
+  enabled: true
+  ports: 15
+  seconds: 10
+  action: drop

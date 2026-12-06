@@ -1,0 +1,22 @@
+# Docker demo copy of ansible/roles/firewall/templates/lab.nft.j2, rendered
+# for 10.42.1.0/24. Loaded inside each client container's own netns.
+table inet lab {
+  set blocklist {
+    type ipv4_addr
+    flags timeout
+  }
+
+  chain input {
+    type filter hook input priority 0; policy accept;
+    ip saddr @blocklist log prefix "LAB-IPS-BLOCK " drop
+  }
+
+  chain output {
+    type filter hook output priority 0; policy accept;
+    meta skuid "secagent" ip daddr 10.42.1.10 tcp dport { 9100, 8080 } accept
+    meta skuid "secagent" log prefix "LAB-EGRESS-DENY " drop
+    oif "lo" accept
+    ip daddr 10.42.1.0/24 accept
+    log prefix "LAB-EGRESS-DENY " drop
+  }
+}

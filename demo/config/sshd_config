@@ -1,0 +1,8 @@
+# Client containers. Key auth only, except the T3 synthetic account.
+PermitRootLogin no
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+SyslogFacility AUTH
+LogLevel INFO
+Match User labtest
+    PasswordAuthentication yes

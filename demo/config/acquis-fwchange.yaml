@@ -1,0 +1,5 @@
+# Docker demo only: client nft ruleset changes (client-entrypoint.sh, rsyslog.conf).
+filenames:
+  - /var/log/lab/*/fwchange.log
+labels:
+  type: syslog

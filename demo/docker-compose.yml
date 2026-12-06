@@ -1,0 +1,97 @@
+# Docker demo of the SecAgent lab (stands in for the three VMware VMs).
+# Start with ./up.sh. Network 10.42.1.0/24 (10.42.0.0/24 is a real LAN on
+# the team PC). Clients are on an internal network with no route out;
+# ctrl01 also joins an egress network for the Anthropic API and image hubs.
+name: secagent-lab
+
+x-client: &client
+  build: { context: .., dockerfile: demo/client.Dockerfile }
+  image: secagent-lab/client
+  cap_add: [NET_ADMIN, NET_RAW]
+  secrets: [planner_key_pub]
+  restart: unless-stopped
+
+services:
+  ctrl01:
+    build: { context: .., dockerfile: demo/ctrl.Dockerfile }
+    image: secagent-lab/ctrl
+    container_name: lab-ctrl01
+    hostname: ctrl01
+    networks:
+      lab: { ipv4_address: 10.42.1.10 }
+      egress: {}
+    secrets: [anthropic_api_key, planner_key]
+    volumes:
+      - cl01-logs:/var/log/lab/10.42.1.21:ro
+      - cl02-logs:/var/log/lab/10.42.1.22:ro
+    restart: unless-stopped
+
+  cl01:
+    <<: *client
+    container_name: lab-cl01
+    hostname: cl01
+    networks: { lab: { ipv4_address: 10.42.1.21 } }
+    volumes: [cl01-logs:/var/log/labshare]
+
+  cl02:
+    <<: *client
+    container_name: lab-cl02
+    hostname: cl02
+    networks: { lab: { ipv4_address: 10.42.1.22 } }
+    volumes: [cl02-logs:/var/log/labshare]
+
+  alertmanager:
+    image: prom/alertmanager:v0.27.0
+    container_name: lab-alertmanager
+    command: ["--config.file=/etc/alertmanager/alertmanager.yml", "--storage.path=/alertmanager", "--cluster.listen-address="]
+    network_mode: service:ctrl01
+    volumes: [./config/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro]
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:v3.11.3
+    container_name: lab-prometheus
+    network_mode: service:ctrl01
+    volumes:
+      - ./config/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ../ansible/roles/control_prometheus/files/alert_rules.yml:/etc/prometheus/alert_rules.yml:ro
+    restart: unless-stopped
+
+  crowdsec:
+    image: crowdsecurity/crowdsec:v1.6.3
+    container_name: lab-crowdsec
+    network_mode: service:ctrl01
+    environment:
+      COLLECTIONS: "crowdsecurity/sshd"
+      DISABLE_ONLINE_API: "true"
+      DISABLE_PARSERS: "crowdsecurity/whitelists"   # every lab IP is private
+    volumes:
+      - ../ansible/roles/control_crowdsec/files/acquis.yaml:/etc/crowdsec/acquis.yaml:ro
+      - ../ansible/roles/control_crowdsec/files/parsers/secagent-actions.yaml:/etc/crowdsec/parsers/s01-parse/secagent-actions.yaml:ro
+      - ../ansible/roles/control_crowdsec/files/parsers/nft-egress-deny.yaml:/etc/crowdsec/parsers/s01-parse/nft-egress-deny.yaml:ro
+      - ../ansible/roles/control_crowdsec/files/parsers/auditd-fw-change.yaml:/etc/crowdsec/parsers/s01-parse/auditd-fw-change.yaml:ro
+      - ../ansible/roles/control_crowdsec/files/scenarios/t1-unauthorized-read.yaml:/etc/crowdsec/scenarios/t1-unauthorized-read.yaml:ro
+      - ../ansible/roles/control_crowdsec/files/scenarios/t2-unapproved-egress.yaml:/etc/crowdsec/scenarios/t2-unapproved-egress.yaml:ro
+      - ../ansible/roles/control_crowdsec/files/scenarios/t4-firewall-drift.yaml:/etc/crowdsec/scenarios/t4-firewall-drift.yaml:ro
+      - ../ansible/roles/control_crowdsec/files/profiles.yaml:/etc/crowdsec/profiles.yaml:ro
+      - ./config/acquis-fwchange.yaml:/etc/crowdsec/acquis.d/fwchange.yaml:ro
+      - ./config/nft-monitor-fw-change.yaml:/etc/crowdsec/parsers/s01-parse/nft-monitor-fw-change.yaml:ro
+      - ../ansible/roles/control_crowdsec/files/notifications/http.yaml:/etc/crowdsec/notifications/http.yaml:ro
+      - cl01-logs:/var/log/lab/10.42.1.21:ro
+      - cl02-logs:/var/log/lab/10.42.1.22:ro
+    restart: unless-stopped
+
+networks:
+  lab:
+    internal: true
+    ipam: { config: [{ subnet: 10.42.1.0/24, gateway: 10.42.1.1 }] }
+  egress: {}
+
+volumes:
+  cl01-logs: {}
+  cl02-logs: {}
+
+secrets:
+  anthropic_api_key: { file: ./.secrets/anthropic_api_key }
+  planner_key: { file: ./.secrets/planner_key }
+  planner_key_pub: { file: ./.secrets/planner_key.pub }

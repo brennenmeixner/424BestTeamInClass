@@ -1,0 +1,9 @@
+.git
+.venv
+.ansible
+.pytest_cache
+**/__pycache__
+harness/results
+demo/.secrets
+ansible/inventory/**/vault.yml
+docs

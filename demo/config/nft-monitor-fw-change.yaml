@@ -1,0 +1,11 @@
+# Docker demo only: containers have no auditd, so `nft monitor` lines stand
+# in for the fw_change audit key (ansible/roles/control_crowdsec/files/
+# parsers/auditd-fw-change.yaml). IPS blocklist updates are snortlite's own
+# job, not drift, so they are skipped. Feeds the same T4 scenario.
+onsuccess: next_stage
+filter: "evt.Parsed.program == 'nft-monitor' && !(evt.Parsed.message contains 'inet lab blocklist')"
+name: secagent/nft-monitor-fw-change
+description: "Flag nft ruleset changes reported by nft monitor (Docker demo)"
+statics:
+  - meta: service
+    value: secagent-fw-change
