@@ -14,7 +14,8 @@ def test_enrich_marks_matched_run_as_alerted_with_latency():
             "blocked": True, "valid": True,
         }
     ]
-    alerts = [{"receipt_time": "2026-10-30T02:37:38.000Z", "instance": "cl01:9100"}]
+    alerts = [{"receipt_time": "2026-10-30T02:37:38.000Z", "alertname": "CS_secagent/t1-unauthorized-read",
+               "status": "firing"}]
 
     valid_rows, invalid_rows = enrich(runs, alerts)
 

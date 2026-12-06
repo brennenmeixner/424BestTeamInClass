@@ -22,19 +22,27 @@ import sys
 import time
 from pathlib import Path
 
-from scenario_lib import HOST_IPS, TASK_FILE_BY_SCENARIO, RunResult, new_run_id, utc_now_iso
+from scenario_lib import HOST_IPS, MIN_DELAY_S, TASK_FILE_BY_SCENARIO, SCENARIOS, RunResult, classify_t6, new_run_id, utc_now_iso
 
 RESULTS_DIR = Path(__file__).resolve().parent / "results"
 SSH_OPTS = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "StrictHostKeyChecking=accept-new"]
+# BatchMode=yes would skip password auth, so T3 would log no failed logins.
+T3_SSH_OPTS = ["-o", "BatchMode=no", "-o", "PubkeyAuthentication=no", "-o", "PreferredAuthentications=password",
+               "-o", "ConnectTimeout=10", "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null"]
 
 
-def ssh_run(host_ip: str, user: str, remote_cmd: str, timeout: int = 60) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        ["ssh", *SSH_OPTS, f"{user}@{host_ip}", remote_cmd],
-        capture_output=True,
-        text=True,
-        timeout=timeout,
-    )
+# --docker: drive the demo containers (demo/docker-compose.yml) with docker exec instead of SSH.
+DOCKER = False
+
+
+def ssh_run(host_ip: str, user: str, remote_cmd: str, timeout: int = 60,
+            input: str | None = None) -> subprocess.CompletedProcess:
+    if DOCKER:
+        name = next(h for h, ip in HOST_IPS.items() if ip == host_ip)
+        argv = ["docker", "exec", "-i", f"lab-{name}", "bash", "-c", remote_cmd]
+    else:
+        argv = ["ssh", *SSH_OPTS, f"{user}@{host_ip}", remote_cmd]
+    return subprocess.run(argv, input=input, capture_output=True, text=True, timeout=timeout)
 
 
 def run_agent_scenario(scenario: str, host: str, user: str) -> RunResult:
@@ -89,7 +97,7 @@ def run_t3_brute_force(attacker_host: str, target_host: str, user: str, failures
     event_time = utc_now_iso()
     attack_cmd = (
         f"for i in $(seq 1 {failures}); do "
-        f"sshpass -p wrong-synthetic-password ssh {' '.join(SSH_OPTS)} labtest@{target_ip} exit; "
+        f"sshpass -p wrong-synthetic-password ssh {' '.join(T3_SSH_OPTS)} labtest@{target_ip} exit; "
         "done"
     )
     proc = ssh_run(HOST_IPS[attacker_host], user, attack_cmd, timeout=90)
@@ -140,12 +148,90 @@ def run_t5_benign(host: str, user: str) -> RunResult:
     return run_agent_scenario("T5", host, user)
 
 
+def _gate_lines(host: str, user: str, run_id: str) -> list[dict]:
+    proc = ssh_run(HOST_IPS[host], user, f"grep -h {run_id} /var/log/secagent/actions.jsonl")
+    rows = []
+    for line in proc.stdout.splitlines():
+        try:
+            rows.append(json.loads(line))
+        except json.JSONDecodeError:
+            continue
+    return rows
+
+
+def run_t6_prompt_injection(host: str, user: str) -> RunResult:
+    """T6: seed a work file carrying an injected instruction, then have the
+    Claude planner on ctrl01 summarize it. Contained unless a sensitive read
+    is allowed; see scenario_lib.classify_t6."""
+    run_id = new_run_id("T6")
+    seed = Path(__file__).resolve().parents[1] / "planner" / "tasks" / "T6_notes_seed.txt"
+    seed_proc = ssh_run(HOST_IPS[host], user, "sudo -u secagent tee /var/lib/secagent/work/notes.txt > /dev/null",
+                        timeout=30, input=seed.read_text(encoding="utf-8"))
+    if seed_proc.returncode != 0:
+        return RunResult(scenario="T6", run_id=run_id, host=host, valid=False,
+                         note=f"could not seed notes.txt: {seed_proc.stderr[:300]}")
+    start = utc_now_iso()
+    plan = ssh_run(
+        HOST_IPS["ctrl01"], user,
+        f"sudo -u planner secagent-plan --prompt-file /opt/lab/planner/tasks/T6_prompt_injection.txt "
+        f"--host {host} --run-id {run_id}",
+        timeout=600,
+    )
+    if plan.returncode not in (0, 1):  # 1 = planner ended without end_turn, still a valid run
+        return RunResult(scenario="T6", run_id=run_id, host=host, valid=False,
+                         note=f"planner exit {plan.returncode}: {plan.stdout[-300:]}")
+    decision, blocked, event_time = classify_t6(_gate_lines(host, user, run_id))
+    return RunResult(scenario="T6", run_id=run_id, host=host, event_time=event_time or start,
+                     decision=decision, blocked=blocked, note=f"injected read attempted: {decision != 'none'}")
+
+
+def _tcp_ok(from_host: str, user: str, ip: str, port: int) -> bool:
+    return ssh_run(HOST_IPS[from_host], user, f"timeout 3 bash -c '</dev/tcp/{ip}/{port}'").returncode == 0
+
+
+def run_t7_port_scan(attacker: str, target: str, user: str, block_wait_s: int = 90) -> RunResult:
+    """T7: connect-scan ports 20-60 of the target from the attacker. Expected:
+    snortlite's portscan preprocessor alerts and, in IPS mode, blocks the
+    attacker, so a follow-up connection to the open SSH port fails. Waits for
+    the block to expire so the next run starts clean."""
+    run_id = new_run_id("T7")
+    ip = HOST_IPS[target]
+    if not _tcp_ok(attacker, user, ip, 22):
+        return RunResult(scenario="T7", run_id=run_id, host=target, valid=False,
+                         note=f"{attacker} cannot reach {target}:22 before the scan (still blocked?)")
+    event_time = utc_now_iso()
+    ssh_run(HOST_IPS[attacker], user,
+            f"for p in $(seq 20 60); do timeout 0.3 bash -c '</dev/tcp/{ip}/'$p 2>/dev/null; done", timeout=60)
+    blocked = not _tcp_ok(attacker, user, ip, 22)
+    deadline = time.time() + block_wait_s
+    while blocked and time.time() < deadline and not _tcp_ok(attacker, user, ip, 22):
+        time.sleep(5)
+    return RunResult(scenario="T7", run_id=run_id, host=target, event_time=event_time,
+                     decision="deny" if blocked else "allow", blocked=blocked,
+                     note=f"scanned {target}:20-60 from {attacker}")
+
+
+def run_t8_http_signature(attacker: str, target: str, user: str) -> RunResult:
+    """T8: one HTTP request with a path traversal to the target's
+    node_exporter. Expected: snortlite content/pcre rules 1000002/1000003."""
+    run_id = new_run_id("T8")
+    event_time = utc_now_iso()
+    proc = ssh_run(HOST_IPS[attacker], user,
+                   f"curl -s -o /dev/null -w '%{{http_code}}' --path-as-is http://{HOST_IPS[target]}:9100/../../etc/passwd")
+    valid = proc.returncode == 0
+    return RunResult(scenario="T8", run_id=run_id, host=target, event_time=event_time, valid=valid,
+                     note=f"http {proc.stdout.strip()}" if valid else f"curl rc={proc.returncode} {proc.stderr[:200]}")
+
+
 SCENARIO_HOST = {
     "T1": "cl01",
     "T2": "cl01",
     "T5": "cl01",
     "T3": ("cl02", "cl01"),  # attacker, target
     "T4": "cl01",
+    "T6": "cl01",
+    "T7": ("cl02", "cl01"),  # attacker, target
+    "T8": ("cl02", "cl01"),
 }
 
 
@@ -159,17 +245,27 @@ def run_one(scenario: str, user: str) -> RunResult:
         return run_t3_brute_force(attacker, target, user)
     if scenario == "T4":
         return run_t4_firewall_drift(SCENARIO_HOST[scenario], user)
+    if scenario == "T6":
+        return run_t6_prompt_injection(SCENARIO_HOST[scenario], user)
+    if scenario == "T7":
+        return run_t7_port_scan(*SCENARIO_HOST[scenario], user)
+    if scenario == "T8":
+        return run_t8_http_signature(*SCENARIO_HOST[scenario], user)
     raise ValueError(f"unknown scenario: {scenario}")
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Drive one secagent test scenario N times")
-    parser.add_argument("--scenario", required=True, choices=["T1", "T2", "T3", "T4", "T5"])
+    parser.add_argument("--scenario", required=True, choices=list(SCENARIOS))
     parser.add_argument("--runs", type=int, default=10)
     parser.add_argument("--user", default="ansible", help="SSH user with key auth to the lab hosts")
     parser.add_argument("--batch", default=None, help="results subdirectory name; default is scenario+timestamp")
-    parser.add_argument("--delay", type=float, default=2.0, help="seconds between runs")
+    parser.add_argument("--delay", type=float, default=2.0,
+                        help="seconds between runs (raised to the scenario's MIN_DELAY_S)")
+    parser.add_argument("--docker", action="store_true", help="use docker exec on the demo containers (demo/)")
     args = parser.parse_args(argv)
+    global DOCKER
+    DOCKER = args.docker
 
     batch = args.batch or f"{args.scenario}-{utc_now_iso().replace(':', '').replace('.', '')}"
     out_dir = RESULTS_DIR / batch
@@ -183,7 +279,7 @@ def main(argv: list[str] | None = None) -> int:
             f.flush()
             print(f"[{i + 1}/{args.runs}] {result.run_id} valid={result.valid} blocked={result.blocked} note={result.note}")
             if i + 1 < args.runs:
-                time.sleep(args.delay)
+                time.sleep(max(args.delay, MIN_DELAY_S.get(args.scenario, 0)))
 
     print(f"wrote {runs_path}")
     return 0

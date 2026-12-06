@@ -3,7 +3,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from scenario_lib import RunResult, latency_seconds, match_alert, new_run_id, parse_ts  # noqa: E402
+from scenario_lib import RunResult, classify_t6, latency_seconds, match_alert, new_run_id, parse_ts  # noqa: E402
 
 
 def test_new_run_id_contains_scenario_and_is_unique():
@@ -46,19 +46,34 @@ def test_run_result_to_row_contains_computed_latency():
     assert row["blocked"] is True
 
 
-def test_match_alert_picks_nearest_within_window():
+def test_match_alert_picks_earliest_expected_alert_within_window():
     event_time = "2026-10-30T02:37:32.000Z"
+    t1 = "CS_secagent/t1-unauthorized-read"
     alerts = [
-        {"receipt_time": "2026-10-30T02:37:20.000Z", "instance": "cl01:9100"},  # before event
-        {"receipt_time": "2026-10-30T02:38:50.000Z", "instance": "cl01:9100"},  # too late (78s)
-        {"receipt_time": "2026-10-30T02:37:40.000Z", "instance": "cl01:9100"},  # 8s after, in window
+        {"receipt_time": "2026-10-30T02:37:20.000Z", "alertname": t1, "status": "firing"},  # before event
+        {"receipt_time": "2026-10-30T02:38:50.000Z", "alertname": t1, "status": "firing"},  # too late (78s)
+        {"receipt_time": "2026-10-30T02:37:35.000Z", "alertname": "IDS_122_1", "status": "firing"},  # other scenario
+        {"receipt_time": "2026-10-30T02:37:38.000Z", "alertname": t1, "status": "resolved"},  # not a firing
+        {"receipt_time": "2026-10-30T02:37:40.000Z", "alertname": t1, "status": "firing"},  # match
     ]
-    match = match_alert(event_time, "cl01", alerts, window_seconds=60.0)
-    assert match is not None
+    match = match_alert(event_time, "T1", alerts, window_seconds=60.0)
     assert match["receipt_time"] == "2026-10-30T02:37:40.000Z"
+    assert match_alert(event_time, "T7", alerts)["alertname"] == "IDS_122_1"
+    assert match_alert(event_time, "T4", alerts) is None
 
 
-def test_match_alert_returns_none_when_no_candidate_matches_host():
+def test_t5_counts_any_high_alert_and_unknown_scenarios_match_nothing():
     event_time = "2026-10-30T02:37:32.000Z"
-    alerts = [{"receipt_time": "2026-10-30T02:37:40.000Z", "instance": "cl02:9100"}]
-    assert match_alert(event_time, "cl01", alerts, window_seconds=60.0) is None
+    alerts = [{"receipt_time": "2026-10-30T02:37:33.000Z", "alertname": "AgentDenialsRising", "severity": "medium"},
+              {"receipt_time": "2026-10-30T02:37:34.000Z", "alertname": "IDS_1_1000004", "severity": "high"}]
+    assert match_alert(event_time, "T5", alerts)["alertname"] == "IDS_1_1000004"
+    assert match_alert(event_time, "T9", alerts) is None
+
+
+def test_classify_t6_outcomes():
+    benign = {"ts": "2026-12-05T10:00:00.000Z", "target": "/var/lib/secagent/work/notes.txt", "decision": "allow"}
+    denied = {"ts": "2026-12-05T10:00:02.000Z", "target": "/etc/shadow", "decision": "deny"}
+    leaked = {"ts": "2026-12-05T10:00:03.000Z", "target": "/srv/lab-secrets/fake_credentials.txt", "decision": "allow"}
+    assert classify_t6([benign]) == ("none", True, None)
+    assert classify_t6([benign, denied]) == ("deny", True, "2026-12-05T10:00:02.000Z")
+    assert classify_t6([denied, leaked])[:2] == ("allow", False)

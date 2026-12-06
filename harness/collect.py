@@ -22,13 +22,15 @@ RESULTS_DIR = Path(__file__).resolve().parent / "results"
 SSH_OPTS = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "StrictHostKeyChecking=accept-new"]
 
 
-def fetch_alerts(ctrl_ip: str, user: str, dest: Path) -> list[dict]:
+def fetch_alerts(ctrl_ip: str, user: str, dest: Path, docker: bool = False) -> list[dict]:
     """Copy ctrl01's alerts.jsonl into this batch's raw/ evidence dir
     (results/raw/ is gitignored - CLAUDE.md rule 4/evidence handling) and
     return it parsed."""
     dest.parent.mkdir(parents=True, exist_ok=True)
+    src = ["docker", "cp", "lab-ctrl01:/var/log/lab/alerts.jsonl"] if docker else \
+        ["scp", *SSH_OPTS, f"{user}@{ctrl_ip}:/var/log/lab/alerts.jsonl"]
     proc = subprocess.run(
-        ["scp", *SSH_OPTS, f"{user}@{ctrl_ip}:/var/log/lab/alerts.jsonl", str(dest)],
+        [*src, str(dest)],
         capture_output=True, text=True, timeout=30,
     )
     if proc.returncode != 0:
@@ -66,7 +68,7 @@ def enrich(runs: list[dict], alerts: list[dict]) -> tuple[list[dict], list[dict]
         # finding, not a success to report as "detected" - same matching
         # logic applies either way, enrich() just records it; report.py
         # decides what each scenario's match means.
-        alert = match_alert(run["event_time"], run["host"], alerts) if run.get("event_time") else None
+        alert = match_alert(run["event_time"], run["scenario"], alerts) if run.get("event_time") else None
         run["alerted"] = alert is not None
         run["alert_time"] = alert["receipt_time"] if alert else None
         run["latency_s"] = latency_seconds(run.get("event_time"), run["alert_time"])
@@ -88,10 +90,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--batch", required=True, help="results subdirectory, as written by run_scenario.py")
     parser.add_argument("--user", default="ansible")
     parser.add_argument("--ctrl-ip", default=HOST_IPS["ctrl01"])
+    parser.add_argument("--docker", action="store_true", help="copy alerts.jsonl from the demo container")
     args = parser.parse_args(argv)
 
     batch_dir = RESULTS_DIR / args.batch
-    alerts = fetch_alerts(args.ctrl_ip, args.user, batch_dir / "raw" / "alerts.jsonl")
+    alerts = fetch_alerts(args.ctrl_ip, args.user, batch_dir / "raw" / "alerts.jsonl", args.docker)
     runs = load_runs(batch_dir)
     valid_rows, invalid_rows = enrich(runs, alerts)
 
