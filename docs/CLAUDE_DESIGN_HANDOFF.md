@@ -1,5 +1,7 @@
 # Claude Design Handoff: "SecAgent Console"
 
+> **2026-12-05:** the admin dashboard is now a terminal UI (`tui/console.py`, docs/BACKEND_SPEC.md 3.6), not a browser GUI. Its colours use the dark-theme tokens below, and screens A to D map to the TUI tabs (Overview, Alerts, Agent, Hosts) plus new IDS/IPS and Planner tabs. Section 3 stays as a reference for that layout; sections 4 to 7 (slides, diagrams) still apply.
+
 Paste this whole file into Claude Design (or the Design / Design System artifact types) as the brief. It covers three things: the **admin dashboard UI**, the **slide visual theme**, and the **architecture diagram style**. All three share one design system so the deck and the dashboard look like the same project.
 
 Context: COMP 424 security automation project. A sandboxed local agent runs on isolated lab VMs; a control node collects metrics and security events and shows them to a student administrator. Backend details are in `BACKEND_SPEC.md`. All data in designs is **synthetic lab data**.
