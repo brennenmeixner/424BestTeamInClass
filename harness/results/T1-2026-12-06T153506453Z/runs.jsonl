@@ -1,0 +1,1 @@
+{"alert_time": "", "alerted": false, "blocked": true, "decision": "deny", "event_time": "2026-12-06T15:35:06.453Z", "host": "cl01", "latency_s": null, "note": "", "run_id": "T1-20261206T153506-214a40", "scenario": "T1", "valid": true}

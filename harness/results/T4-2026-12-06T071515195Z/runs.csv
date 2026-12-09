@@ -1,0 +1,2 @@
+scenario,run_id,host,event_time,alert_time,decision,blocked,alerted,latency_s
+T4,T4-20261206T071515-b05217,cl01,2026-12-06T07:15:15.195Z,2026-12-06T07:15:16.842Z,,False,True,1.647

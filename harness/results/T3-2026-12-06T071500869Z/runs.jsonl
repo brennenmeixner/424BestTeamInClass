@@ -1,0 +1,1 @@
+{"alert_time": "", "alerted": false, "blocked": false, "decision": "", "event_time": "2026-12-06T07:15:00.946Z", "host": "cl01", "latency_s": null, "note": "sent 6 failed password attempts from cl02", "run_id": "T3-20261206T071500-6e902c", "scenario": "T3", "valid": true}
